@@ -64,23 +64,24 @@ static unsigned char mem_map [ PAGING_PAGES ] = {0,};
  */
 unsigned long get_free_page(void)
 {
-register unsigned long __res asm("ax");
+unsigned long __res = 0;
+unsigned long count = PAGING_PAGES;
+unsigned char *map = mem_map + PAGING_PAGES - 1;
 
-__asm__("std ; repne ; scasb\n\t"
+__asm__ volatile ("std ; repne ; scasb\n\t"
 	"jne 1f\n\t"
 	"movb $1,1(%%edi)\n\t"
 	"sall $12,%%ecx\n\t"
-	"addl %2,%%ecx\n\t"
+	"addl %3,%%ecx\n\t"
 	"movl %%ecx,%%edx\n\t"
 	"movl $1024,%%ecx\n\t"
 	"leal 4092(%%edx),%%edi\n\t"
 	"rep ; stosl\n\t"
 	"movl %%edx,%%eax\n"
-	"1:"
-	:"=a" (__res)
-	:"0" (0),"i" (LOW_MEM),"c" (PAGING_PAGES),
-	"D" (mem_map+PAGING_PAGES-1)
-	);
+	"1: cld"
+	: "+a" (__res), "+c" (count), "+D" (map)
+	: "i" (LOW_MEM)
+	: "edx", "cc", "memory");
 return __res;
 }
 

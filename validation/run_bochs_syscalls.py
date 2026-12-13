@@ -64,10 +64,14 @@ with (out / 'xvfb.log').open('w') as xlog, (out / 'bochs-console.log').open('w')
                     or (shared_memory and 'SHM_FAILED' in text)):
                 break
             time.sleep(1)
-        subprocess.run(['ffmpeg', '-y', '-f', 'x11grab', '-video_size', '800x600',
-                        '-i', ':99', '-frames:v', '1', str(out / 'bochs-screen.png')],
-                       stdout=log, stderr=subprocess.STDOUT, timeout=20)
     finally:
+        if process is not None:
+            try:
+                subprocess.run(['ffmpeg', '-y', '-f', 'x11grab', '-video_size', '800x600',
+                                '-i', ':99', '-frames:v', '1', str(out / 'bochs-screen.png')],
+                               stdout=log, stderr=subprocess.STDOUT, timeout=20)
+            except subprocess.TimeoutExpired:
+                log.write('Timed out capturing the guest screen\n')
         for child in [process, xserver]:
             if child is not None and child.poll() is None:
                 child.terminate()
