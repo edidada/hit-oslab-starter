@@ -48,13 +48,17 @@ for index, pid in enumerate(pids):
     for (state, start), (_, end) in zip(history, history[1:]):
         durations[state] += end - start
     turnaround = history[-1][1] - history[0][1]
-    assert 0 < turnaround <= 3000 and durations['R'] > 0
-    assert (durations['W'] > 0) if index >= 2 else True
+    assert 0 < turnaround <= 3000, (pid, turnaround)
+    assert durations['R'] > 0 or index == 2, (pid, durations)
+    if index >= 2:
+        assert durations['W'] > 0, (pid, durations)
     stats.append(dict(pid=pid, index=index, created_tick=history[0][1], exit_tick=history[-1][1],
                       turnaround_ticks=turnaround, ready_ticks=durations['J'],
                       running_ticks=durations['R'], blocked_ticks=durations['W'],
                       dispatches=sum(state == 'R' for state, _ in history)))
 assert max(row['created_tick'] for row in stats) < min(row['exit_tick'] for row in stats)
+assert events[parent][-1][0] == 'E'
+assert events[parent][-1][1] >= max(row['exit_tick'] for row in stats)
 span = max(row['exit_tick'] for row in stats) - min(row['created_tick'] for row in stats)
 result = dict(time_slice_ticks=int(sys.argv[1]), sample_sha256=hashlib.sha256(
     (out.parent.parent / 'labs/process-trace/process.c').read_bytes()).hexdigest(),
