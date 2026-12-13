@@ -23,6 +23,7 @@ def put(path, data):
 
 trace = '--trace' in sys.argv[1:]
 semaphore = '--semaphore' in sys.argv[1:]
+shared_memory = '--shm' in sys.argv[1:]
 for name in ['testlab2.c', 'testlab2.sh']:
     put('/usr/root/' + name, (root / 'common/files' / name).read_bytes())
 for name in ['iam.c', 'whoami.c', 'boundary.c', 'runlab.sh']:
@@ -34,6 +35,8 @@ definitions = b'#define __NR_iam 72\n#define __NR_whoami 73\n'
 if semaphore:
     definitions += (b'#define __NR_sem_open 74\n#define __NR_sem_wait 75\n'
                     b'#define __NR_sem_post 76\n#define __NR_sem_unlink 77\n')
+if shared_memory:
+    definitions += b'#define __NR_shmget 78\n#define __NR_shmat 79\n'
 put('/usr/include/unistd.h', definitions + header)
 rc = image.read(image.lookup('/etc/rc'))
 # Linux 0.11 has console=4:0, COM1=4:1, COM2=4:2 (not modern 4:64).
@@ -49,6 +52,10 @@ if semaphore:
     for name in ['pc.c', 'hitos_sem.h', 'semtest.c', 'runsem.sh']:
         put('/usr/root/' + name, (root / 'labs/semaphores' / name).read_bytes())
     rc += b'/bin/sh /usr/root/runsem.sh > /dev/tty1 2>&1\n'
+if shared_memory:
+    for name in ['channel.h', 'producer.c', 'consumer.c', 'shmtest.c', 'maptest.c', 'runshm.sh']:
+        put('/usr/root/' + name, (root / 'labs/shared-memory' / name).read_bytes())
+    rc += b'/bin/sh /usr/root/runshm.sh > /dev/tty1 2>&1\n'
 put('/etc/rc', rc)
 image.save()
 floppy = (root / 'linux-0.11/Image').read_bytes()

@@ -21,6 +21,7 @@
  */
 
 #include <signal.h>
+#include <errno.h>
 
 #include <asm/system.h>
 
@@ -45,6 +46,7 @@ __asm__("movl %%eax,%%cr3"::"a" (0))
 #define PAGING_PAGES (PAGING_MEMORY>>12)
 #define MAP_NR(addr) (((addr)-LOW_MEM)>>12)
 #define USED 100
+#define PTE_SHARED 0x200UL
 
 #define CODE_SPACE(addr) ((((addr)+4095)&~4095) < \
 current->start_code + current->end_code)
@@ -174,7 +176,8 @@ int copy_page_tables(unsigned long from,unsigned long to,long size)
 			this_page = *from_page_table;
 			if (!(1 & this_page))
 				continue;
-			this_page &= ~2;
+			if (!(this_page & PTE_SHARED))
+				this_page &= ~2;
 			*to_page_table = this_page;
 			if (this_page > LOW_MEM) {
 				*from_page_table = this_page;
@@ -194,16 +197,10 @@ int copy_page_tables(unsigned long from,unsigned long to,long size)
  * out of memory (either when trying to access page-table or
  * page.)
  */
-unsigned long put_page(unsigned long page,unsigned long address)
+static unsigned long *page_slot(unsigned long address)
 {
 	unsigned long tmp, *page_table;
-
-/* NOTE !!! This uses the fact that _pg_dir=0 */
-
-	if (page < LOW_MEM || page >= HIGH_MEMORY)
-		printk("Trying to put page %p at %p\n",page,address);
-	if (mem_map[(page-LOW_MEM)>>12] != 1)
-		printk("mem_map disagrees with %p at %p\n",page,address);
+	/* The kernel keeps its page directory at physical address zero. */
 	page_table = (unsigned long *) ((address>>20) & 0xffc);
 	if ((*page_table)&1)
 		page_table = (unsigned long *) (0xfffff000 & *page_table);
@@ -213,9 +210,36 @@ unsigned long put_page(unsigned long page,unsigned long address)
 		*page_table = tmp|7;
 		page_table = (unsigned long *) tmp;
 	}
-	page_table[(address>>12) & 0x3ff] = page | 7;
-/* no need for invalidate */
+	return &page_table[(address>>12) & 0x3ff];
+}
+
+unsigned long put_page(unsigned long page,unsigned long address)
+{
+	unsigned long *slot;
+	if (page < LOW_MEM || page >= HIGH_MEMORY)
+		printk("Trying to put page %p at %p\n",page,address);
+	if (mem_map[(page-LOW_MEM)>>12] != 1)
+		printk("mem_map disagrees with %p at %p\n",page,address);
+	slot = page_slot(address);
+	if (!slot)
+		return 0;
+	*slot = page | 7;
 	return page;
+}
+
+int map_shared_page(unsigned long page, unsigned long address)
+{
+	unsigned long *slot = page_slot(address);
+	if (!slot)
+		return -ENOMEM;
+	if (*slot & 1) {
+		if ((*slot & (0xfffff000UL | PTE_SHARED)) == (page | PTE_SHARED))
+			return 0;
+		return -ENOMEM;
+	}
+	++mem_map[MAP_NR(page)];
+	*slot = page | PTE_SHARED | 7;
+	return 0;
 }
 
 void un_wp_page(unsigned long * table_entry)

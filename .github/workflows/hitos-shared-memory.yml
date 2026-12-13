@@ -1,0 +1,57 @@
+name: HITOS Linux 0.11 address translation and shared memory
+on:
+  workflow_dispatch:
+  push:
+    branches: [edidada/hitos-shared-memory]
+permissions:
+  contents: read
+jobs:
+  shared-memory:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run separate producer and consumer with Ubuntu SysV shared memory
+        run: |
+          mkdir -p validation/output
+          cc -std=gnu89 -O2 -Wall -pthread labs/shared-memory/producer.c -o validation/output/shm-producer
+          cc -std=gnu89 -O2 -Wall -pthread labs/shared-memory/consumer.c -o validation/output/shm-consumer
+          key=$$
+          timeout 45 validation/output/shm-consumer "$key" >validation/output/shm-host-consumer.log 2>&1 &
+          consumer=$!
+          trap 'kill "$consumer" 2>/dev/null || true' EXIT
+          timeout 45 validation/output/shm-producer "$key" >validation/output/shm-host-producer.log 2>&1
+          wait "$consumer"
+          trap - EXIT
+      - name: Compile Linux 0.11 and install the Bochs debugger
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+          set -o pipefail
+          make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Trace two real address translations and verify guest regressions
+        run: |
+          cc -std=gnu89 -O2 -Wall -pthread labs/semaphores/pc.c -o validation/output/pc-host
+          cc -std=gnu89 -O2 -DPC_UNSYNC -pthread labs/semaphores/pc.c -o validation/output/pc-host-unsync
+          timeout 45 validation/output/pc-host >validation/output/pc-host.log 2>&1
+          status=0
+          timeout 45 validation/output/pc-host-unsync >validation/output/pc-host-unsync.log 2>&1 || status=$?
+          test "$status" -eq 1
+          python3 validation/prepare_syscalls.py --trace --semaphore --shm
+          python3 validation/run_bochs_syscalls.py --trace --semaphore --shm
+          python3 validation/audit_process_trace.py 15
+          python3 validation/audit_semaphores.py
+          python3 validation/audit_shared_memory.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-shared-memory-evidence
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.txt
+            validation/output/*.png
+            linux-0.11/Image

@@ -135,6 +135,8 @@
 #define __NR_sem_wait    75
 #define __NR_sem_post    76
 #define __NR_sem_unlink  77
+#define __NR_shmget      78
+#define __NR_shmat       79
 
 #define _syscall0(type,name) \
 type name(void) \
