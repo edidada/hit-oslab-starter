@@ -30,8 +30,11 @@ if b'__NR_iam' in header or b'__NR_whoami' in header:
 put('/usr/include/unistd.h',
     b'#define __NR_iam 72\n#define __NR_whoami 73\n' + header)
 rc = image.read(image.lookup('/etc/rc'))
-put('/etc/rc', rc + b'\n/bin/mknod /dev/ttyS0 c 4 64\n'
-    b'/bin/sh /usr/root/runlab.sh > /dev/ttyS0 2>&1\n')
+# Linux 0.11 has console=4:0, COM1=4:1, COM2=4:2 (not modern 4:64).
+serial_inode = image.inode(image.lookup('/dev/tty1'))
+if serial_inode[0] & 0xf000 != 0x2000 or serial_inode[6] != 0x401:
+    raise ValueError('Original /dev/tty1 is not Linux 0.11 COM1')
+put('/etc/rc', rc + b'\n/bin/sh /usr/root/runlab.sh > /dev/tty1 2>&1\n')
 image.save()
 floppy = (root / 'linux-0.11/Image').read_bytes()
 if floppy[510:512] != b'\x55\xaa' or len(floppy) > 1474560:
