@@ -57,9 +57,9 @@ def probe_addresses(process, output, serial):
             pid, logical = int(seen[index][0]), int(seen[index][1], 16)
             state = command('sreg')
             regs = command('creg')
-            ds = number(r'^ds:s=(0x[0-9a-f]+)', state)
-            cs = number(r'^cs:s=(0x[0-9a-f]+)', state)
-            ldtr = number(r'^ldtr:s=(0x[0-9a-f]+)', state)
+            ds = number(r'^ds:\s*(?:s=)?(0x[0-9a-f]+)', state)
+            cs = number(r'^cs:\s*(?:s=)?(0x[0-9a-f]+)', state)
+            ldtr = number(r'^ldtr:\s*(?:s=)?(0x[0-9a-f]+)', state)
             gdtr = number(r'^gdtr:base=(0x[0-9a-f]+)', state)
             cr3 = number(r'\bCR3\s*=\s*(0x[0-9a-f]+)', regs)
             assert cs & 3 == ds & 3 == 3 and ds & 4 and not ldtr & 4
