@@ -135,11 +135,6 @@ void main(void)		/* This really IS void, no error here. */
 	floppy_init();
 	sti();
 	move_to_user_mode();
-	setup((void *) &drive_info);
-	(void) open("/dev/tty0",O_RDWR,0);
-	(void) dup(0);
-	(void) dup(0);
-	(void) open("/var/process.log",O_CREAT|O_TRUNC|O_WRONLY,0600);
 	if (!fork()) {		/* we count on this going ok */
 		init();
 	}
@@ -174,8 +169,17 @@ void init(void)
 {
 	int pid,i;
 
-	/* Task 0 owns the trace file. Init and its descendants need no handle. */
-	(void) close(3);
+	setup((void *) &drive_info);
+	(void) open("/dev/tty0",O_RDWR,0);
+	(void) dup(0);
+	(void) dup(0);
+	/* The first sync gives the tracer its own file reference. */
+	if (open("/var/process.log",O_CREAT|O_TRUNC|O_WRONLY,0600) == 3) {
+		if (sync() < 0)
+			printf("Could not sync /var/process.log\n\r");
+		(void) close(3);
+	} else
+		printf("Could not open /var/process.log\n\r");
 	printf("%d buffers = %d bytes buffer space\n\r",NR_BUFFERS,
 		NR_BUFFERS*BLOCK_SIZE);
 	printf("Free mem: %d bytes\n\r",memory_end-main_memory_start);

@@ -14,6 +14,7 @@ static struct trace_record {
 static unsigned long head, tail;
 static int trace_error, flushing;
 static char output[1024];
+static struct file *trace_file;
 
 extern int file_write(struct m_inode *, struct file *, char *, int);
 extern int vsprintf(char *, const char *, va_list);
@@ -44,6 +45,8 @@ static void unlock_trace(unsigned long flags)
 static void enqueue(long pid, char event)
 {
 	struct trace_record *record;
+	if (trace_error == -EIO)
+		return;
 	if (head - tail == TRACE_CAPACITY) {
 		trace_error = -ENOSPC;
 		return;
@@ -57,7 +60,7 @@ static void enqueue(long pid, char event)
 void process_trace(struct task_struct *p, char event)
 {
 	unsigned long flags = lock_trace();
-	if (task[0]->filp[3] && p->trace_state != event) {
+	if (p->trace_state != event) {
 		if (task[0]->trace_state == 0) {
 			enqueue(0, 'N');
 			enqueue(0, 'J');
@@ -83,14 +86,22 @@ void traced_state(struct task_struct *p, long state, char event)
 
 int sync_process_trace(void)
 {
-	struct file *file = task[0]->filp[3];
+	struct file *file;
 	unsigned long flags, stop, next, fs;
 	int length, written;
-	if (!file)
-		return -EIO;
 	if (current == task[0])
 		return 0;
 	flags = lock_trace();
+	/* PID 1 opens the log after mounting root, then closes its descriptor. */
+	if (!trace_file && current->pid == 1 && current->filp[3]) {
+		trace_file = current->filp[3];
+		++trace_file->f_count;
+	}
+	file = trace_file;
+	if (!file) {
+		unlock_trace(flags);
+		return -EIO;
+	}
 	if (flushing || trace_error == -EIO) {
 		unlock_trace(flags);
 		return trace_error;
