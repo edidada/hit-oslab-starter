@@ -8,7 +8,7 @@ int main(void)
     printf("MAP_PROBE pid=%d logical=0x%08lx\n", getpid(), (unsigned long) &i);
     fflush(stdout);
     sleep(1);
-    __asm__ volatile ("xchgw %%bx,%%bx" : : : "memory");
+    __asm__ volatile ("xchgw %%bx,%%bx" : :);
     while (i)
         ;
     puts("MAP_EXIT value=0");

@@ -7,7 +7,7 @@ int main(int argc, char **argv)
     char names[CHANNELS][32];
     int key = parse_key(argc, argv);
     int id, channel, item;
-    struct ring *ring;
+    volatile struct ring *ring;
     struct ring empty_ring = {0};
 
 #ifdef HITOS_GUEST
@@ -53,7 +53,7 @@ int main(int argc, char **argv)
 #endif
     }
 #ifndef HITOS_GUEST
-    if (shmctl(id, IPC_RMID, 0) < 0 || shmdt(ring) < 0)
+    if (shmctl(id, IPC_RMID, 0) < 0 || shmdt((const void *) ring) < 0)
         fail("remove producer segment");
 #endif
     return 0;

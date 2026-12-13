@@ -1,13 +1,15 @@
 #ifndef HITOS_SHM_CHANNEL_H
 #define HITOS_SHM_CHANNEL_H
 
+#ifdef HITOS_GUEST
+#include "hitos_sem.h"
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #ifdef HITOS_GUEST
-#include "hitos_sem.h"
 _syscall3(int, shmget, int, key, unsigned int, size, int, flags)
 #define __NR_shmat_offset __NR_shmat
 static _syscall3(long, shmat_offset, int, id, const void *, address, int, flags)
@@ -56,12 +58,10 @@ static void down(sem_t *handle)
     while (sem_wait(handle) < 0)
         if (errno != EINTR)
             fail("sem_wait");
-    __asm__ volatile ("" : : : "memory");
 }
 
 static void up(sem_t *handle)
 {
-    __asm__ volatile ("" : : : "memory");
     if (sem_post(handle) < 0)
         fail("sem_post");
 }

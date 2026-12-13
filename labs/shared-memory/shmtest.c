@@ -1,5 +1,5 @@
-#include <sys/wait.h>
 #include "channel.h"
+#include <sys/wait.h>
 
 #define CHECK(x) do { if (!(x)) { printf("SHM_FAIL line=%d errno=%d\n", __LINE__, errno); return 1; } } while (0)
 

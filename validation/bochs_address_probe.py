@@ -21,6 +21,8 @@ def probe_addresses(process, output, serial):
                     return reply
                 if process.poll() is not None:
                     break
+                if serial.exists() and 'SHM_FAILED' in serial.read_text(errors='replace'):
+                    raise RuntimeError('Guest failed before the address probe; see serial.log')
                 time.sleep(.05)
             raise RuntimeError('Bochs debugger prompt missing: ' + repr(pending[-1200:]))
 

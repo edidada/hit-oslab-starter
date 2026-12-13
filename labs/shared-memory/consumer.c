@@ -7,7 +7,7 @@ int main(int argc, char **argv)
     char name[32];
     int key = parse_key(argc, argv);
     int id, channel, ordinal, item;
-    struct ring *ring;
+    volatile struct ring *ring;
 
     handles[READY] = open_channel(name, key, READY, 0);
     down(handles[READY]);
@@ -43,7 +43,7 @@ int main(int argc, char **argv)
         fail("write consumer output");
     up(handles[DONE]);
 #ifndef HITOS_GUEST
-    if (shmdt(ring) < 0)
+    if (shmdt((const void *) ring) < 0)
         fail("detach consumer segment");
     for (channel = 0; channel < CHANNELS; ++channel)
         if (sem_close(handles[channel]) < 0)
