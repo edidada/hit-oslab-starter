@@ -1,4 +1,3 @@
-#include <stdarg.h>
 #include <asm/segment.h>
 #include <linux/process_trace.h>
 #include <linux/sched.h>
@@ -17,16 +16,29 @@ static char output[1024];
 static struct file *trace_file;
 
 extern int file_write(struct m_inode *, struct file *, char *, int);
-extern int vsprintf(char *, const char *, va_list);
-
-static int format_record(char *buffer, const char *format, ...)
+/* Emit unsigned 32-bit decimals without the old stack-based varargs macros. */
+static char *append_decimal(char *buffer, unsigned long number)
 {
-	int length;
-	va_list args;
-	va_start(args, format);
-	length = vsprintf(buffer, format, args);
-	va_end(args);
-	return length;
+	char digits[10];
+	int length = 0;
+	do {
+		digits[length++] = '0' + number % 10;
+		number /= 10;
+	} while (number);
+	while (length)
+		*buffer++ = digits[--length];
+	return buffer;
+}
+
+static int format_record(char *buffer, const struct trace_record *r)
+{
+	char *end = append_decimal(buffer, r->pid);
+	*end++ = '\t';
+	*end++ = r->event;
+	*end++ = '\t';
+	end = append_decimal(end, r->tick);
+	*end++ = '\n';
+	return end - buffer;
 }
 
 static unsigned long lock_trace(void)
@@ -60,13 +72,13 @@ static void enqueue(long pid, char event)
 void process_trace(struct task_struct *p, char event)
 {
 	unsigned long flags = lock_trace();
+	if (task[0]->trace_state == 0) {
+		enqueue(0, 'N');
+		enqueue(0, 'J');
+		enqueue(0, 'R');
+		task[0]->trace_state = 'R';
+	}
 	if (p->trace_state != event) {
-		if (task[0]->trace_state == 0) {
-			enqueue(0, 'N');
-			enqueue(0, 'J');
-			enqueue(0, 'R');
-			task[0]->trace_state = 'R';
-		}
 		p->trace_state = event;
 		enqueue(p->pid, event);
 	}
@@ -114,8 +126,7 @@ int sync_process_trace(void)
 		next = tail;
 		while (next != stop && length < sizeof(output) - 32) {
 			struct trace_record *r = &records[next++ % TRACE_CAPACITY];
-			length += format_record(output + length, "%ld\t%c\t%ld\n",
-			                        r->pid, r->event, r->tick);
+			length += format_record(output + length, r);
 		}
 		fs = get_fs();
 		set_fs(get_ds());
