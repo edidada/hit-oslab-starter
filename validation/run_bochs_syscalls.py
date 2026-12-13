@@ -4,12 +4,15 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 out = root / 'validation/output'
 serial = out / 'serial.log'
+trace = sys.argv[1:] == ['--trace']
+end_marker = 'PROCESS_TRACE_END' if trace else 'GUEST_GRADERS_END'
 config = f'''megs: 16
 romimage: file={out / 'BIOS-bochs-latest'}
 vgaromimage: file={out / 'vgabios.bin'}
@@ -44,7 +47,7 @@ with (out / 'xvfb.log').open('w') as xlog, (out / 'bochs-console.log').open('w')
         process.stdin.flush()
         while time.monotonic() - started < 300:
             text = serial.read_text(errors='replace') if serial.exists() else ''
-            if 'GUEST_GRADERS_END' in text or process.poll() is not None:
+            if end_marker in text or process.poll() is not None:
                 break
             time.sleep(1)
         subprocess.run(['ffmpeg', '-y', '-f', 'x11grab', '-video_size', '800x600',
@@ -68,6 +71,8 @@ checks = {
     'guest_finished': 'GUEST_GRADERS_END' in text,
     'original_c_eight_cases': len(re.findall(r'^Test case [1-8]:.*PASS$', text, re.M)) == 8,
 }
+if trace:
+    checks['guest_trace_finished'] = end_marker in text
 result = {'checks': checks, 'emulator': 'Bochs',
           'geometry': {'cylinders': 204, 'heads': 16, 'sectors': 38},
           'elapsed_seconds': time.monotonic() - started,

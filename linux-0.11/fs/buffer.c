@@ -23,6 +23,7 @@
 #include <linux/config.h>
 #include <linux/sched.h>
 #include <linux/kernel.h>
+#include <linux/process_trace.h>
 #include <asm/system.h>
 #include <asm/io.h>
 
@@ -46,9 +47,10 @@ static inline void wait_on_buffer(struct buffer_head * bh)
 
 int sys_sync(void)
 {
-	int i;
+	int i, trace_result;
 	struct buffer_head * bh;
 
+	trace_result = sync_process_trace();
 	sync_inodes();		/* write out inodes into buffers */
 	bh = start_buffer;
 	for (i=0 ; i<NR_BUFFERS ; i++,bh++) {
@@ -56,7 +58,7 @@ int sys_sync(void)
 		if (bh->b_dirt)
 			ll_rw_block(WRITE,bh);
 	}
-	return 0;
+	return trace_result;
 }
 
 int sync_dev(int dev)

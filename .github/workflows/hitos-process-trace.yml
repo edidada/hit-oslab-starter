@@ -1,0 +1,44 @@
+name: HITOS Linux 0.11 process trace
+on:
+  workflow_dispatch:
+  push:
+    branches: [edidada/hitos-process-trace]
+permissions:
+  contents: read
+jobs:
+  observe-guest:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [15, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install original GCC 3.4 and Bochs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+      - name: Build Linux 0.11 with the selected base time slice
+        run: |
+          mkdir -p validation/output
+          set -o pipefail
+          make -C linux-0.11 -j1 TRACE_SLICE=${{ matrix.slice }} 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Run original syscall tests and the concurrent workload in Bochs
+        run: |
+          python3 validation/prepare_syscalls.py --trace
+          python3 validation/run_bochs_syscalls.py --trace
+          python3 validation/audit_process_trace.py ${{ matrix.slice }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-process-trace-${{ matrix.slice }}
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.txt
+            validation/output/*.png
+            linux-0.11/Image

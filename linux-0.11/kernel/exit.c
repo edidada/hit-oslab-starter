@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 
 #include <linux/sched.h>
+#include <linux/process_trace.h>
 #include <linux/kernel.h>
 #include <linux/tty.h>
 #include <asm/segment.h>
@@ -126,7 +127,7 @@ int do_exit(long code)
 		last_task_used_math = NULL;
 	if (current->leader)
 		kill_session();
-	current->state = TASK_ZOMBIE;
+	traced_state(current, TASK_ZOMBIE, 'E');
 	current->exit_code = code;
 	tell_father(current->father);
 	schedule();
@@ -183,7 +184,7 @@ repeat:
 	if (flag) {
 		if (options & WNOHANG)
 			return 0;
-		current->state=TASK_INTERRUPTIBLE;
+		traced_state(current, TASK_INTERRUPTIBLE, 'W');
 		schedule();
 		if (!(current->signal &= ~(1<<(SIGCHLD-1))))
 			goto repeat;

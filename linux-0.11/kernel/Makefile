@@ -15,6 +15,10 @@ CFLAGS	=-m32 -g -Wall -O -fstrength-reduce -fomit-frame-pointer \
 	-finline-functions -nostdinc -I../include
 CPP	=gcc-3.4 -E -nostdinc -I../include
 
+ifneq ($(TRACE_SLICE),)
+CFLAGS += -DPROCESS_TRACE_SLICE=$(TRACE_SLICE)
+endif
+
 .c.s:
 	$(CC) $(CFLAGS) \
 	-S -o $*.s $<
@@ -26,7 +30,7 @@ CPP	=gcc-3.4 -E -nostdinc -I../include
 
 OBJS  = sched.o system_call.o traps.o asm.o fork.o \
 	panic.o printk.o vsprintf.o sys.o exit.o \
-	signal.o mktime.o who.o
+	signal.o mktime.o who.o process_trace.o
 
 kernel.o: $(OBJS)
 	$(LD) -m elf_i386 -r -o kernel.o $(OBJS)

@@ -22,6 +22,10 @@
 #define TASK_ZOMBIE		3
 #define TASK_STOPPED		4
 
+#ifndef PROCESS_TRACE_SLICE
+#define PROCESS_TRACE_SLICE 15
+#endif
+
 #ifndef NULL
 #define NULL ((void *) 0)
 #endif
@@ -106,6 +110,7 @@ struct task_struct {
 	struct desc_struct ldt[3];
 /* tss for this task */
 	struct tss_struct tss;
+	char trace_state;
 };
 
 /*
@@ -113,7 +118,7 @@ struct task_struct {
  * your own risk!. Base=0, limit=0x9ffff (=640kB)
  */
 #define INIT_TASK \
-/* state etc */	{ 0,15,15, \
+/* state etc */	{ 0,PROCESS_TRACE_SLICE,PROCESS_TRACE_SLICE, \
 /* signals */	0,{{},},0, \
 /* ec,brk... */	0,0,0,0,0,0, \
 /* pid etc.. */	0,-1,0,0,0, \

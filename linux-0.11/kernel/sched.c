@@ -12,6 +12,7 @@
  */
 #include <linux/sched.h>
 #include <linux/kernel.h>
+#include <linux/process_trace.h>
 #include <linux/sys.h>
 #include <linux/fdreg.h>
 #include <asm/system.h>
@@ -116,7 +117,7 @@ void schedule(void)
 				}
 			if (((*p)->signal & ~(_BLOCKABLE & (*p)->blocked)) &&
 			(*p)->state==TASK_INTERRUPTIBLE)
-				(*p)->state=TASK_RUNNING;
+				traced_state(*p, TASK_RUNNING, 'J');
 		}
 
 /* this is the scheduler proper: */
@@ -138,12 +139,16 @@ void schedule(void)
 				(*p)->counter = ((*p)->counter >> 1) +
 						(*p)->priority;
 	}
+	if (task[next] != current &&
+	    (current == task[0] || current->trace_state == 'R'))
+		process_trace(current, 'J');
+	process_trace(task[next], 'R');
 	switch_to(next);
 }
 
 int sys_pause(void)
 {
-	current->state = TASK_INTERRUPTIBLE;
+	traced_state(current, TASK_INTERRUPTIBLE, 'W');
 	schedule();
 	return 0;
 }
@@ -158,10 +163,10 @@ void sleep_on(struct task_struct **p)
 		panic("task[0] trying to sleep");
 	tmp = *p;
 	*p = current;
-	current->state = TASK_UNINTERRUPTIBLE;
+	traced_state(current, TASK_UNINTERRUPTIBLE, 'W');
 	schedule();
 	if (tmp)
-		tmp->state=0;
+		traced_state(tmp, TASK_RUNNING, 'J');
 }
 
 void interruptible_sleep_on(struct task_struct **p)
@@ -174,21 +179,21 @@ void interruptible_sleep_on(struct task_struct **p)
 		panic("task[0] trying to sleep");
 	tmp=*p;
 	*p=current;
-repeat:	current->state = TASK_INTERRUPTIBLE;
+repeat:	traced_state(current, TASK_INTERRUPTIBLE, 'W');
 	schedule();
 	if (*p && *p != current) {
-		(**p).state=0;
+		traced_state(*p, TASK_RUNNING, 'J');
 		goto repeat;
 	}
 	*p=NULL;
 	if (tmp)
-		tmp->state=0;
+		traced_state(tmp, TASK_RUNNING, 'J');
 }
 
 void wake_up(struct task_struct **p)
 {
 	if (p && *p) {
-		(**p).state=0;
+		traced_state(*p, TASK_RUNNING, 'J');
 		*p=NULL;
 	}
 }

@@ -1,6 +1,7 @@
 """Prepare a disposable copy of the original course disk; no guest execution."""
 import hashlib
 import json
+import sys
 import tarfile
 from pathlib import Path
 from minix_image import MinixImage
@@ -20,6 +21,7 @@ def put(path, data):
     manifest.append({'path': path, 'sha256': hashlib.sha256(data).hexdigest(),
                      'bytes': len(data)})
 
+trace = sys.argv[1:] == ['--trace']
 for name in ['testlab2.c', 'testlab2.sh']:
     put('/usr/root/' + name, (root / 'common/files' / name).read_bytes())
 for name in ['iam.c', 'whoami.c', 'boundary.c', 'runlab.sh']:
@@ -35,6 +37,11 @@ serial_inode = image.inode(image.lookup('/dev/tty1'))
 if serial_inode[0] & 0xf000 != 0x2000 or serial_inode[6] != 0x401:
     raise ValueError('Original /dev/tty1 is not Linux 0.11 COM1')
 put('/etc/rc', rc + b'\n/bin/sh /usr/root/runlab.sh > /dev/tty1 2>&1\n')
+if trace:
+    for name in ['process.c', 'runtrace.sh']:
+        put('/usr/root/' + name, (root / 'labs/process-trace' / name).read_bytes())
+    put('/etc/rc', image.read(image.lookup('/etc/rc')) +
+        b'/bin/sh /usr/root/runtrace.sh > /dev/tty1 2>&1\n')
 image.save()
 floppy = (root / 'linux-0.11/Image').read_bytes()
 if floppy[510:512] != b'\x55\xaa' or len(floppy) > 1474560:
