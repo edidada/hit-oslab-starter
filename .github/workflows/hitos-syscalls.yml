@@ -14,10 +14,10 @@ jobs:
       - name: Install original GCC 3.4 and emulator
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y bin86 gcc-multilib qemu-system-x86
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
           sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
           gcc-3.4 --version
-          qemu-system-i386 --version
+          dpkg-query -W bochs bochs-x
       - name: Compile the complete Linux 0.11 kernel
         run: |
           mkdir -p validation/output
@@ -27,7 +27,7 @@ jobs:
       - name: Prepare original course disk and run both original graders in guest
         run: |
           python3 validation/prepare_syscalls.py
-          python3 validation/run_syscalls.py
+          python3 validation/run_bochs_syscalls.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -39,4 +39,5 @@ jobs:
             validation/output/*.txt
             validation/output/*.bin
             validation/output/*.ppm
+            validation/output/*.png
             linux-0.11/Image

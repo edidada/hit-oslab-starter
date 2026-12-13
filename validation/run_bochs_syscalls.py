@@ -1,0 +1,79 @@
+"""Run the original HITOS Bochs hardware configuration on Actions."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+out = root / 'validation/output'
+serial = out / 'serial.log'
+config = f'''megs: 16
+romimage: file={out / 'BIOS-bochs-latest'}
+vgaromimage: file={out / 'vgabios.bin'}
+floppya: 1_44="{out / 'floppy.img'}", status=inserted
+ata0: enabled=1, ioaddr1=0x1f0, ioaddr2=0x3f0, irq=14
+ata0-master: type=disk, path="{out / 'hdc.img'}", mode=flat, cylinders=204, heads=16, spt=38
+boot: a
+log: {out / 'bochs.log'}
+panic: action=fatal
+error: action=report
+info: action=report
+debug: action=ignore
+display_library: x
+cpu: count=1, ips=4000000, reset_on_triple_fault=0
+clock: sync=none, time0=local
+mouse: enabled=0
+com1: enabled=1, mode=file, dev={serial}
+'''
+(out / 'bochsrc.txt').write_text(config)
+env = dict(os.environ, DISPLAY=':99')
+started = time.monotonic()
+with (out / 'xvfb.log').open('w') as xlog, (out / 'bochs-console.log').open('w') as log:
+    xserver = subprocess.Popen(['Xvfb', ':99', '-screen', '0', '800x600x24'],
+                               stdout=xlog, stderr=subprocess.STDOUT)
+    process = None
+    try:
+        time.sleep(2)
+        process = subprocess.Popen(['bochs', '-q', '-f', str(out / 'bochsrc.txt')],
+                                   stdout=log, stderr=subprocess.STDOUT,
+                                   stdin=subprocess.PIPE, env=env)
+        process.stdin.write(b'c\n')
+        process.stdin.flush()
+        while time.monotonic() - started < 300:
+            text = serial.read_text(errors='replace') if serial.exists() else ''
+            if 'GUEST_GRADERS_END' in text or process.poll() is not None:
+                break
+            time.sleep(1)
+        subprocess.run(['ffmpeg', '-y', '-f', 'x11grab', '-video_size', '800x600',
+                        '-i', ':99', '-frames:v', '1', str(out / 'bochs-screen.png')],
+                       stdout=log, stderr=subprocess.STDOUT, timeout=20)
+    finally:
+        for child in [process, xserver]:
+            if child is not None and child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+text = serial.read_text(errors='replace') if serial.exists() else ''
+print(text)
+checks = {
+    'original_c_grader_50': 'Final result: 50%' in text,
+    'original_shell_grader_30': 'Score: 10+10+10 = 30%' in text,
+    'boundary_checks': 'BOUNDARY_PASS' in text and 'BOUNDARY_FAIL' not in text,
+    'guest_finished': 'GUEST_GRADERS_END' in text,
+    'original_c_eight_cases': len(re.findall(r'^Test case [1-8]:.*PASS$', text, re.M)) == 8,
+}
+result = {'checks': checks, 'emulator': 'Bochs',
+          'geometry': {'cylinders': 204, 'heads': 16, 'sectors': 38},
+          'elapsed_seconds': time.monotonic() - started,
+          'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root,
+                                                text=True).strip(),
+          'kernel_image_sha256': hashlib.sha256((root / 'linux-0.11/Image').read_bytes()).hexdigest()}
+(out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+if not all(checks.values()):
+    raise SystemExit('Bochs guest acceptance failed; inspect serial and emulator logs/screenshot')

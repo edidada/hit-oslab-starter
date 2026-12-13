@@ -11,6 +11,8 @@ out.mkdir(exist_ok=True)
 disk = out / 'hdc.img'
 with tarfile.open(root / 'common/bochs-and-hdc.tar.gz') as archive:
     disk.write_bytes(archive.extractfile('hdc-0.11.img').read())
+    for name in ['BIOS-bochs-latest', 'vgabios.bin']:
+        (out / name).write_bytes(archive.extractfile('bochs/' + name).read())
 image = MinixImage(disk)
 manifest = []
 def put(path, data):
