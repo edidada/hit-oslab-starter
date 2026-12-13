@@ -50,7 +50,8 @@ with (out / 'xvfb.log').open('w') as xlog, (out / 'bochs-console.log').open('w')
         process.stdin.flush()
         while time.monotonic() - started < 300:
             text = serial.read_text(errors='replace') if serial.exists() else ''
-            if end_marker in text or process.poll() is not None:
+            if (end_marker in text or process.poll() is not None
+                    or (semaphore and 'SEMAPHORE_FAILED' in text)):
                 break
             time.sleep(1)
         subprocess.run(['ffmpeg', '-y', '-f', 'x11grab', '-video_size', '800x600',

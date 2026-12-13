@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <linux/process_trace.h>
 #include <linux/sched.h>
-#include <string.h>
 
 #define SEM_SLOTS 32
 #define SEM_NAME_SIZE 32
@@ -49,9 +48,20 @@ static int read_name(const char *user, char *name)
 			return -EFAULT;
 		name[i] = get_fs_byte(user + i);
 		if (!name[i])
-			return i ? 0 : -EINVAL;
+			return i ? i : -EINVAL;
 	}
 	return -ENAMETOOLONG;
+}
+
+static int same_name(const char *left, const char *right)
+{
+	while (*left == *right) {
+		if (!*left)
+			return 1;
+		++left;
+		++right;
+	}
+	return 0;
 }
 
 static struct semaphore *find_handle(unsigned long id)
@@ -81,12 +91,13 @@ int sys_sem_open(const char *user_name, unsigned int value)
 	struct semaphore *empty = NULL;
 	struct semaphore *sem;
 	unsigned long flags;
-	int result = read_name(user_name, name);
-	if (result < 0)
-		return result;
+	int length = read_name(user_name, name);
+	int i, result;
+	if (length < 0)
+		return length;
 	flags = lock();
 	for (sem = semaphores; sem < semaphores + SEM_SLOTS; ++sem) {
-		if (sem->id && !strcmp(sem->name, name)) {
+		if (sem->id && same_name(sem->name, name)) {
 			result = sem->id;
 			goto done;
 		}
@@ -98,7 +109,8 @@ int sys_sem_open(const char *user_name, unsigned int value)
 	else if (!empty || next_id > SEM_MAX)
 		result = -ENOSPC;
 	else {
-		strcpy(empty->name, name);
+		for (i = 0; i <= length; ++i)
+			empty->name[i] = name[i];
 		empty->count = value;
 		empty->id = next_id++;
 		result = empty->id;
@@ -165,7 +177,7 @@ int sys_sem_unlink(const char *user_name)
 	flags = lock();
 	result = -ENOENT;
 	for (sem = semaphores; sem < semaphores + SEM_SLOTS; ++sem)
-		if (sem->id && !strcmp(sem->name, name)) {
+		if (sem->id && same_name(sem->name, name)) {
 			while (sem->first)
 				finish_wait(sem, -ENOENT);
 			sem->id = 0;
