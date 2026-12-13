@@ -214,5 +214,6 @@ int main(void)
 #endif
     remove_sems();
     close(buffer);
+    printf("PC_STATUS %d\n", failed);
     return failed;
 }

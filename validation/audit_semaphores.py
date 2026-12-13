@@ -10,6 +10,7 @@ out = root / 'validation/output'
 
 
 def verify_pc(text):
+    assert re.findall(r'^PC_STATUS (\d+)$', text, re.M) == ['0']
     workers = re.findall(r'^CONSUMER (\d+)$', text, re.M)
     producers = re.findall(r'^PRODUCER (\d+)$', text, re.M)
     assert len(workers) == len(set(workers)) == 4, workers
@@ -26,6 +27,7 @@ def verify_pc(text):
 
 
 def verify_unsynchronized(text):
+    assert re.findall(r'^PC_STATUS (\d+)$', text, re.M) == ['1'], text[-1500:]
     modes = re.findall(r'^BUFFER_(?:UNDERFLOW|OVERFLOW)$', text, re.M)
     assert modes, text[-1500:]
     return sorted(set(modes))
@@ -33,9 +35,9 @@ def verify_unsynchronized(text):
 
 guest = (out / 'serial.log').read_text()
 assert 'SEMAPHORE_END' in guest and 'SEM_API_PASS' in guest and 'SEM_FIFO_AND_UNLINK_PASS' in guest
-assert 'PC_UNSYNC_EXPECTED_FAILURE' in guest and 'PC_UNSYNC_UNEXPECTED_SUCCESS' not in guest
+assert 'PC_UNSYNC_END' in guest
 pc_text = guest.split('PC_BEGIN\n', 1)[1].split('PC_END\n', 1)[0]
-unsync_text = guest.split('PC_UNSYNC_BEGIN\n', 1)[1].split('PC_UNSYNC_EXPECTED_FAILURE\n', 1)[0]
+unsync_text = guest.split('PC_UNSYNC_BEGIN\n', 1)[1].split('PC_UNSYNC_END\n', 1)[0]
 result = {
     'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip(),
     'pc_source_sha256': hashlib.sha256((root / 'labs/semaphores/pc.c').read_bytes()).hexdigest(),
