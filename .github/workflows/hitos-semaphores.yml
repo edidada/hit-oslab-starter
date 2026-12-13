@@ -1,0 +1,49 @@
+name: HITOS Linux 0.11 named semaphores
+on:
+  workflow_dispatch:
+  push:
+    branches: [edidada/hitos-semaphores]
+permissions:
+  contents: read
+jobs:
+  production-and-consumption:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the Ubuntu POSIX semaphore workload
+        run: |
+          mkdir -p validation/output
+          cc -std=gnu89 -O2 -Wall -pthread labs/semaphores/pc.c -o validation/output/pc-host
+          cc -std=gnu89 -O2 -DPC_UNSYNC -pthread labs/semaphores/pc.c -o validation/output/pc-host-unsync
+          timeout 45 validation/output/pc-host > validation/output/pc-host.log 2>&1
+          status=0
+          timeout 45 validation/output/pc-host-unsync > validation/output/pc-host-unsync.log 2>&1 || status=$?
+          test "$status" -eq 1
+      - name: Install original GCC 3.4 and Bochs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+      - name: Build the complete Linux 0.11 kernel
+        run: |
+          set -o pipefail
+          make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Run guest semaphore and regression checks in Bochs
+        run: |
+          python3 validation/prepare_syscalls.py --trace --semaphore
+          python3 validation/run_bochs_syscalls.py --trace --semaphore
+          python3 validation/audit_process_trace.py 15
+          python3 validation/audit_semaphores.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-semaphores-evidence
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.txt
+            validation/output/*.png
+            linux-0.11/Image

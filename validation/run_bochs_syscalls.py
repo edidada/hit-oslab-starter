@@ -11,8 +11,11 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 out = root / 'validation/output'
 serial = out / 'serial.log'
-trace = sys.argv[1:] == ['--trace']
+trace = '--trace' in sys.argv[1:]
+semaphore = '--semaphore' in sys.argv[1:]
 end_marker = 'PROCESS_TRACE_END' if trace else 'GUEST_GRADERS_END'
+if semaphore:
+    end_marker = 'SEMAPHORE_END'
 config = f'''megs: 16
 romimage: file={out / 'BIOS-bochs-latest'}
 vgaromimage: file={out / 'vgabios.bin'}
@@ -72,7 +75,9 @@ checks = {
     'original_c_eight_cases': len(re.findall(r'^Test case [1-8]:.*PASS$', text, re.M)) == 8,
 }
 if trace:
-    checks['guest_trace_finished'] = end_marker in text
+    checks['guest_trace_finished'] = 'PROCESS_TRACE_END' in text
+if semaphore:
+    checks['guest_semaphore_finished'] = end_marker in text
 result = {'checks': checks, 'emulator': 'Bochs',
           'geometry': {'cylinders': 204, 'heads': 16, 'sectors': 38},
           'elapsed_seconds': time.monotonic() - started,

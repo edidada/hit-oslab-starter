@@ -21,7 +21,8 @@ def put(path, data):
     manifest.append({'path': path, 'sha256': hashlib.sha256(data).hexdigest(),
                      'bytes': len(data)})
 
-trace = sys.argv[1:] == ['--trace']
+trace = '--trace' in sys.argv[1:]
+semaphore = '--semaphore' in sys.argv[1:]
 for name in ['testlab2.c', 'testlab2.sh']:
     put('/usr/root/' + name, (root / 'common/files' / name).read_bytes())
 for name in ['iam.c', 'whoami.c', 'boundary.c', 'runlab.sh']:
@@ -29,19 +30,26 @@ for name in ['iam.c', 'whoami.c', 'boundary.c', 'runlab.sh']:
 header = image.read(image.lookup('/usr/include/unistd.h'))
 if b'__NR_iam' in header or b'__NR_whoami' in header:
     raise ValueError('Original disk already defines the new calls')
-put('/usr/include/unistd.h',
-    b'#define __NR_iam 72\n#define __NR_whoami 73\n' + header)
+definitions = b'#define __NR_iam 72\n#define __NR_whoami 73\n'
+if semaphore:
+    definitions += (b'#define __NR_sem_open 74\n#define __NR_sem_wait 75\n'
+                    b'#define __NR_sem_post 76\n#define __NR_sem_unlink 77\n')
+put('/usr/include/unistd.h', definitions + header)
 rc = image.read(image.lookup('/etc/rc'))
 # Linux 0.11 has console=4:0, COM1=4:1, COM2=4:2 (not modern 4:64).
 serial_inode = image.inode(image.lookup('/dev/tty1'))
 if serial_inode[0] & 0xf000 != 0x2000 or serial_inode[6] != 0x401:
     raise ValueError('Original /dev/tty1 is not Linux 0.11 COM1')
-put('/etc/rc', rc + b'\n/bin/sh /usr/root/runlab.sh > /dev/tty1 2>&1\n')
+rc += b'\n/bin/sh /usr/root/runlab.sh > /dev/tty1 2>&1\n'
 if trace:
     for name in ['process.c', 'runtrace.sh']:
         put('/usr/root/' + name, (root / 'labs/process-trace' / name).read_bytes())
-    put('/etc/rc', image.read(image.lookup('/etc/rc')) +
-        b'/bin/sh /usr/root/runtrace.sh > /dev/tty1 2>&1\n')
+    rc += b'/bin/sh /usr/root/runtrace.sh > /dev/tty1 2>&1\n'
+if semaphore:
+    for name in ['pc.c', 'hitos_sem.h', 'semtest.c', 'runsem.sh']:
+        put('/usr/root/' + name, (root / 'labs/semaphores' / name).read_bytes())
+    rc += b'/bin/sh /usr/root/runsem.sh > /dev/tty1 2>&1\n'
+put('/etc/rc', rc)
 image.save()
 floppy = (root / 'linux-0.11/Image').read_bytes()
 if floppy[510:512] != b'\x55\xaa' or len(floppy) > 1474560:
