@@ -1,2 +1,12 @@
 .DS_Store
 *~
+validation/output/
+linux-0.11/**/*.o
+linux-0.11/**/*.a
+linux-0.11/Image
+linux-0.11/System.map
+linux-0.11/tools/build
+linux-0.11/tools/system
+linux-0.11/boot/bootsect
+linux-0.11/boot/setup
+**/__pycache__/

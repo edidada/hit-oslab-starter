@@ -1,0 +1,39 @@
+"""Prepare a disposable copy of the original course disk; no guest execution."""
+import hashlib
+import json
+import tarfile
+from pathlib import Path
+from minix_image import MinixImage
+
+root = Path(__file__).resolve().parents[1]
+out = root / 'validation/output'
+out.mkdir(exist_ok=True)
+disk = out / 'hdc.img'
+with tarfile.open(root / 'common/bochs-and-hdc.tar.gz') as archive:
+    disk.write_bytes(archive.extractfile('hdc-0.11.img').read())
+image = MinixImage(disk)
+manifest = []
+def put(path, data):
+    image.put(path, data)
+    manifest.append({'path': path, 'sha256': hashlib.sha256(data).hexdigest(),
+                     'bytes': len(data)})
+
+for name in ['testlab2.c', 'testlab2.sh']:
+    put('/usr/root/' + name, (root / 'common/files' / name).read_bytes())
+for name in ['iam.c', 'whoami.c', 'boundary.c', 'runlab.sh']:
+    put('/usr/root/' + name, (root / 'labs/syscalls' / name).read_bytes())
+header = image.read(image.lookup('/usr/include/unistd.h'))
+if b'__NR_iam' in header or b'__NR_whoami' in header:
+    raise ValueError('Original disk already defines the new calls')
+put('/usr/include/unistd.h',
+    b'#define __NR_iam 72\n#define __NR_whoami 73\n' + header)
+rc = image.read(image.lookup('/etc/rc'))
+put('/etc/rc', rc + b'\n/bin/mknod /dev/ttyS0 c 4 64\n'
+    b'/bin/sh /usr/root/runlab.sh > /dev/ttyS0 2>&1\n')
+image.save()
+floppy = (root / 'linux-0.11/Image').read_bytes()
+if floppy[510:512] != b'\x55\xaa' or len(floppy) > 1474560:
+    raise ValueError('Invalid boot image')
+(out / 'floppy.img').write_bytes(floppy.ljust(1474560, b'\0'))
+(out / 'injection.json').write_text(json.dumps(manifest, indent=2) + '\n')
+print('Original grader payloads read back byte-for-byte; original disk preserved')

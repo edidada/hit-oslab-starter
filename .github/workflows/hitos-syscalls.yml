@@ -1,0 +1,42 @@
+name: HITOS Linux 0.11 system calls
+on:
+  workflow_dispatch:
+  push:
+    branches: [edidada/hitos-labs]
+permissions:
+  contents: read
+jobs:
+  original-guest-graders:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install original GCC 3.4 and emulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib qemu-system-x86
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+          gcc-3.4 --version
+          qemu-system-i386 --version
+      - name: Compile the complete Linux 0.11 kernel
+        run: |
+          mkdir -p validation/output
+          set -o pipefail
+          make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Prepare original course disk and run both original graders in guest
+        run: |
+          python3 validation/prepare_syscalls.py
+          python3 validation/run_syscalls.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-syscalls-guest-evidence
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.txt
+            validation/output/*.bin
+            validation/output/*.ppm
+            linux-0.11/Image
