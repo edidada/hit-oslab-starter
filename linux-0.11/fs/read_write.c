@@ -9,6 +9,7 @@
 #include <sys/types.h>
 
 #include <linux/kernel.h>
+#include <linux/proc.h>
 #include <linux/sched.h>
 #include <asm/segment.h>
 
@@ -27,8 +28,11 @@ int sys_lseek(unsigned int fd,off_t offset, int origin)
 	struct file * file;
 	int tmp;
 
-	if (fd >= NR_OPEN || !(file=current->filp[fd]) || !(file->f_inode)
-	   || !IS_SEEKABLE(MAJOR(file->f_inode->i_dev)))
+	if (fd >= NR_OPEN || !(file=current->filp[fd]) || !(file->f_inode))
+		return -EBADF;
+	if (S_ISPROC(file->f_inode->i_mode))
+		return proc_lseek(file,offset,origin);
+	if (!IS_SEEKABLE(MAJOR(file->f_inode->i_dev)))
 		return -EBADF;
 	if (file->f_inode->i_pipe)
 		return -ESPIPE;
@@ -65,6 +69,8 @@ int sys_read(unsigned int fd,char * buf,int count)
 	inode = file->f_inode;
 	if (inode->i_pipe)
 		return (file->f_mode&1)?read_pipe(inode,buf,count):-EIO;
+	if (S_ISPROC(inode->i_mode))
+		return proc_read(file,buf,count);
 	if (S_ISCHR(inode->i_mode))
 		return rw_char(READ,inode->i_zone[0],buf,count,&file->f_pos);
 	if (S_ISBLK(inode->i_mode))
@@ -92,6 +98,8 @@ int sys_write(unsigned int fd,char * buf,int count)
 	inode=file->f_inode;
 	if (inode->i_pipe)
 		return (file->f_mode&2)?write_pipe(inode,buf,count):-EIO;
+	if (S_ISPROC(inode->i_mode))
+		return -EBADF;
 	if (S_ISCHR(inode->i_mode))
 		return rw_char(WRITE,inode->i_zone[0],buf,count,&file->f_pos);
 	if (S_ISBLK(inode->i_mode))

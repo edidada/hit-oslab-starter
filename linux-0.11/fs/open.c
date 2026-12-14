@@ -14,6 +14,7 @@
 #include <linux/sched.h>
 #include <linux/tty.h>
 #include <linux/kernel.h>
+#include <linux/proc.h>
 #include <asm/segment.h>
 
 int sys_ustat(int dev, struct ustat * ubuf)
@@ -177,6 +178,15 @@ int sys_open(const char * filename,int flag,int mode)
 /* Likewise with block-devices: check for floppy_change */
 	if (S_ISBLK(inode->i_mode))
 		check_disk_change(inode->i_zone[0]);
+	if (S_ISPROC(inode->i_mode)) {
+		i = (flag & O_ACCMODE) ? -EACCES : proc_open(f,inode->i_zone[0]);
+		if (i < 0) {
+			current->filp[fd] = NULL;
+			f->f_count = 0;
+			iput(inode);
+			return i;
+		}
+	}
 	f->f_mode = inode->i_mode;
 	f->f_flags = flag;
 	f->f_count = 1;
@@ -204,6 +214,8 @@ int sys_close(unsigned int fd)
 		panic("Close: file count is 0");
 	if (--filp->f_count)
 		return (0);
+	if (S_ISPROC(filp->f_inode->i_mode))
+		proc_close(filp);
 	iput(filp->f_inode);
 	return (0);
 }

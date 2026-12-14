@@ -1,0 +1,39 @@
+name: HITOS Linux 0.11 proc filesystem
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [edidada/hitos-proc]
+
+permissions:
+  contents: read
+
+jobs:
+  proc:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the full Linux 0.11 kernel
+        run: |
+          mkdir -p validation/output
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+          set -o pipefail
+          make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Read live proc nodes from the original Bochs guest
+        run: |
+          python3 validation/prepare_syscalls.py --trace --semaphore --shm --proc
+          python3 validation/run_bochs_syscalls.py --trace --semaphore --shm --proc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-proc-evidence
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.png
+            linux-0.11/Image

@@ -36,8 +36,14 @@ static inline _syscall0(int,sync)
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/types.h>
+#include <sys/stat.h>
+#include <errno.h>
 
 #include <linux/fs.h>
+#include <linux/proc.h>
+
+_syscall2(int,mkdir,const char *,path,mode_t,mode)
+_syscall3(int,mknod,const char *,path,mode_t,mode,dev_t,dev)
 
 static char printbuf[1024];
 
@@ -165,6 +171,20 @@ static char * envp_rc[] = { "HOME=/", NULL };
 static char * argv[] = { "-/bin/sh",NULL };
 static char * envp[] = { "HOME=/usr/root", NULL };
 
+static void init_proc(void)
+{
+	static const char *paths[] = { "/proc/psinfo", "/proc/hdinfo", "/proc/inodeinfo" };
+	int node;
+
+	if (mkdir("/proc",0755) < 0 && errno != EEXIST) {
+		printf("Could not create /proc (%d)\n\r",errno);
+		return;
+	}
+	for (node = PROC_PSINFO; node <= PROC_INODEINFO; node++)
+		if (mknod(paths[node],S_IFPROC|0444,node) < 0 && errno != EEXIST)
+			printf("Could not create %s (%d)\n\r",paths[node],errno);
+}
+
 void init(void)
 {
 	int pid,i;
@@ -173,6 +193,7 @@ void init(void)
 	(void) open("/dev/tty0",O_RDWR,0);
 	(void) dup(0);
 	(void) dup(0);
+	init_proc();
 	/* The first sync gives the tracer its own file reference. */
 	if (open("/var/process.log",O_CREAT|O_TRUNC|O_WRONLY,0600) == 3) {
 		if (sync() < 0)
