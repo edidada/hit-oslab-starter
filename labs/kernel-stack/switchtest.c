@@ -17,7 +17,8 @@ static int checked_fork(void)
     int pid;
     unsigned long bx, cx, dx, si, di;
 
-    __asm__ volatile ("pushl %%ebp\n\t"
+    __asm__ volatile ("pushfl\n\t"
+                      "pushl %%ebp\n\t"
                       "movl $0x66778899,%%ebp\n\t"
                       "movl $0x11223344,%%ebx\n\t"
                       "movl $0x22334455,%%ecx\n\t"
@@ -29,10 +30,11 @@ static int checked_fork(void)
                       "cmpl $0x66778899,%%ebp\n\t"
                       "je 1f\n\t"
                       "movl $-1,%%eax\n"
-                      "1: popl %%ebp"
+                      "1: popl %%ebp\n\t"
+                      "popfl"
                       : "=a" (pid), "=b" (bx), "=c" (cx), "=d" (dx), "=S" (si), "=D" (di)
                       :
-                      : "memory", "cc");
+                      : "memory");
     if (bx != 0x11223344 || cx != 0x22334455 || dx != 0x33445566
             || si != 0x44556677 || di != 0x55667788)
         return -1;
