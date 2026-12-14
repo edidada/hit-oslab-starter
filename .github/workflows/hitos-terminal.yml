@@ -18,7 +18,7 @@ jobs:
         run: |
           mkdir -p validation/output
           sudo apt-get update -qq
-          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb xdotool ffmpeg
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb xdotool x11-xserver-utils ffmpeg
           sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
           set -o pipefail
           make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log

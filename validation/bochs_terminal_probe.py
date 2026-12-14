@@ -55,6 +55,9 @@ def verify_terminal(process, output, serial, env):
         poll(prompt, 'initial debugger prompt')
         send('c')
         window = poll(find_window, 'Bochs X11 window')
+        # One physical hold must not become X11 release/press pairs.
+        # The emulated keyboard remains responsible for typematic make codes.
+        subprocess.run(['xset', 'r', 'off'], env=env, check=True, timeout=10)
         results = []
         for stage in range(4):
             if stage:
