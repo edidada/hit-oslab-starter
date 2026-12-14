@@ -19,8 +19,9 @@ static int checked_fork(void)
     unsigned long si = 0x44556677, di = 0x55667788;
 
     __asm__ volatile ("int $0x80"
-                      : "+a" (pid), "+b" (bx), "+c" (cx), "+d" (dx), "+S" (si), "+D" (di)
-                      : : "memory", "cc");
+                      : "=a" (pid), "=b" (bx), "=c" (cx), "=d" (dx), "=S" (si), "=D" (di)
+                      : "0" (pid), "1" (bx), "2" (cx), "3" (dx), "4" (si), "5" (di)
+                      : "memory", "cc");
     if (bx != 0x11223344 || cx != 0x22334455 || dx != 0x33445566
             || si != 0x44556677 || di != 0x55667788)
         return -1;
@@ -56,14 +57,14 @@ static int child_run(int receive, int send)
     private_value = 43;
     x87_replace(54321);
     for (turn = 0; turn < TURNS; turn++) {
-        if (read(receive, &value, 1) != 1 || value != turn || x87_peek() != 54321)
+        if (read(receive, (char *)&value, 1) != 1 || value != turn || x87_peek() != 54321)
             return 12;
         value ^= 0x5a;
-        if (write(send, &value, 1) != 1)
+        if (write(send, (char *)&value, 1) != 1)
             return 13;
     }
     read_selectors(&registers);
-    if (write(send, &registers, sizeof(registers)) != sizeof(registers))
+    if (write(send, (char *)&registers, sizeof(registers)) != sizeof(registers))
         return 14;
     return 0;
 }
@@ -89,14 +90,14 @@ int main(void)
     close(from_child[1]);
     for (turn = 0; turn < TURNS; turn++) {
         value = turn;
-        if (write(to_child[1], &value, 1) != 1 || read(from_child[0], &value, 1) != 1
+        if (write(to_child[1], (char *)&value, 1) != 1 || read(from_child[0], (char *)&value, 1) != 1
                 || value != (turn ^ 0x5a) || x87_peek() != 12345 || private_value != 17) {
             printf("SWITCH_FAILED turn=%d\n", turn);
             return 3;
         }
     }
     read_selectors(&parent);
-    if (read(from_child[0], &child, sizeof(child)) != sizeof(child))
+    if (read(from_child[0], (char *)&child, sizeof(child)) != sizeof(child))
         return 4;
     if (waitpid(pid, &status, 0) != pid || status != 0)
         return 5;
