@@ -179,7 +179,7 @@ int sys_open(const char * filename,int flag,int mode)
 	if (S_ISBLK(inode->i_mode))
 		check_disk_change(inode->i_zone[0]);
 	if (S_ISPROC(inode->i_mode)) {
-		i = (flag & O_ACCMODE) ? -EACCES : proc_open(f,inode->i_zone[0]);
+		i = (flag & (O_ACCMODE|O_TRUNC)) ? -EACCES : proc_open(f,inode->i_zone[0]);
 		if (i < 0) {
 			current->filp[fd] = NULL;
 			f->f_count = 0;

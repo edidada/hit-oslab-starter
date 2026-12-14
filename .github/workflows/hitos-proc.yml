@@ -27,6 +27,17 @@ jobs:
         run: |
           python3 validation/prepare_syscalls.py --trace --semaphore --shm --proc
           python3 validation/run_bochs_syscalls.py --trace --semaphore --shm --proc
+      - name: Boot the same disk again and verify all three inode identities
+        run: |
+          output=validation/output
+          mkdir "$output/first-boot"
+          cp "$output"/{serial.log,result.json,address-probes.json,bochs-console.log,bochs-screen.png} "$output/first-boot/"
+          mv "$output/serial.log" "$output/first-boot/serial.log"
+          python3 validation/run_bochs_syscalls.py --trace --semaphore --shm --proc
+          grep '^PROC_NODE ' "$output/first-boot/serial.log" > "$output/first-boot/nodes.txt"
+          grep '^PROC_NODE ' "$output/serial.log" > "$output/reboot-nodes.txt"
+          test "$(wc -l < "$output/reboot-nodes.txt")" -eq 3
+          diff -u "$output/first-boot/nodes.txt" "$output/reboot-nodes.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -36,4 +47,6 @@ jobs:
             validation/output/*.json
             validation/output/*.sha256
             validation/output/*.png
+            validation/output/*.txt
+            validation/output/first-boot/
             linux-0.11/Image

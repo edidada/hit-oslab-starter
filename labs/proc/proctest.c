@@ -70,8 +70,11 @@ static int node(const char *path, int id)
 {
     struct stat entry;
 
-    return stat(path, &entry) == 0 && (entry.st_mode & 0177777) == 030444
-        && entry.st_rdev == id && entry.st_size == 0;
+    if (stat(path, &entry) < 0 || (entry.st_mode & 0177777) != 030444
+            || entry.st_rdev != id || entry.st_size != 0)
+        return 0;
+    printf("PROC_NODE %s inode=%u\n", path, (unsigned) entry.st_ino);
+    return 1;
 }
 
 static int offsets(void)
@@ -177,7 +180,8 @@ int main(void)
 
     if (stat("/proc", &directory) < 0 || !S_ISDIR(directory.st_mode)
             || !node(PS, 0) || !node(HD, 1) || !node(INODES, 2)
-            || open(PS, O_WRONLY) != -1 || errno != EACCES)
+            || open(PS, O_WRONLY) != -1 || errno != EACCES
+            || open(PS, O_RDONLY | O_TRUNC) != -1 || errno != EACCES)
         return fail("startup nodes and permissions");
     puts("PROC_NODES_OK");
     if (!offsets())
