@@ -10,10 +10,10 @@ gcc -o maptest maptest.c || { echo SHM_FAILED; exit 1; }
 ./maptest
 echo SHM_PC_BEGIN
 ./consumer 7321 &
-child=$!
-./producer 7321
-wait "$child"
+# The producer returns only after the consumer posts DONE.
+# The original guest shell can hang in wait after it has reaped the child.
+./producer 7321 || { echo SHM_FAILED; exit 1; }
 echo SHM_PC_END
-./shmtest
+./shmtest || { echo SHM_FAILED; exit 1; }
 sync
 echo SHM_END
