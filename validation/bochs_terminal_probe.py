@@ -57,12 +57,16 @@ def verify_terminal(process, output, serial, env):
         window = poll(find_window, 'Bochs X11 window')
         results = []
         for stage in range(4):
+            if stage:
+                ready = f'TERM_WAIT {stage}'
+                poll(lambda: serial_has(ready), ready)
+                if stage == 1:
+                    keys(window, 'keydown', 'F12', 'sleep', '0.85', 'keyup', 'F12')
+                else:
+                    keys(window, 'key', 'F12')
+                keys(window, 'key', 'Return')
             marker = f'TERM_STAGE {stage} Ab-Zx!135 FILE_OK'
             poll(lambda: serial_has(marker), marker)
-            if stage == 1:
-                keys(window, 'keydown', 'F12', 'sleep', '0.85', 'keyup', 'F12')
-            elif stage > 1:
-                keys(window, 'key', 'F12')
             keys(window, 'key', '--delay', '150', 'x', 'Return')
             poll(prompt, f'VGA capture breakpoint {stage}')
             dump = output / f'terminal-vga-{stage}.bin'
@@ -73,7 +77,9 @@ def verify_terminal(process, output, serial, env):
             characters = vga[::2]
             offset = characters.find(expected.encode())
             if offset == -1:
-                raise RuntimeError(f'VGA did not render {expected!r}')
+                visible = re.search(rb'%d:[ -~]{9}' % stage, characters)
+                actual = visible.group() if visible else None
+                raise RuntimeError(f'VGA did not render {expected!r}, matching row segment: {actual!r}')
             display_attributes = vga[1::2][offset:offset + len(expected)]
             if display_attributes != b'\x70' * len(expected):
                 raise RuntimeError(f'Console dropped SGR reverse video at stage {stage}')

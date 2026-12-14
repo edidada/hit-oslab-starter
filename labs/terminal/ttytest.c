@@ -33,6 +33,13 @@ int main(void)
     if (console < 0)
         return 1;
     for (stage = 0; stage < 4; ++stage) {
+        if (stage) {
+            printf("TERM_WAIT %d\n", stage);
+            fflush(stdout);
+            len = read(console, input, sizeof(input));
+            if (len != 1 || input[0] != '\n')
+                return 1;
+        }
         /* Cursor movement, clear and SGR must still reach the escape parser. */
         len = sprintf(text, "\033[H\033[2J\033[7m%d:%s\033[0m\r\n", stage, payload);
         if (write(console, text, len) != len || !file_preserves_letters())
