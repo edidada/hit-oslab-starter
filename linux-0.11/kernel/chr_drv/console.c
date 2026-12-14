@@ -72,6 +72,7 @@ static unsigned long	pos;
 static unsigned long	x,y;
 static unsigned long	top,bottom;
 static unsigned long	state=0;
+static volatile unsigned char mask_letters;
 static unsigned long	npar,par[NPAR];
 static unsigned long	ques=0;
 static unsigned char	attr=0x07;
@@ -442,6 +443,11 @@ static void restore_cur(void)
 	gotoxy(saved_x, saved_y);
 }
 
+void con_toggle_letter_mask(void)
+{
+	mask_letters ^= 1;
+}
+
 void con_write(struct tty_struct * tty)
 {
 	int nr;
@@ -453,6 +459,9 @@ void con_write(struct tty_struct * tty)
 		switch(state) {
 			case 0:
 				if (c>31 && c<127) {
+					if (mask_letters && ((c >= 'A' && c <= 'Z') ||
+					    (c >= 'a' && c <= 'z')))
+						c = '*';
 					if (x>=video_num_columns) {
 						x -= video_num_columns;
 						pos -= video_size_row;

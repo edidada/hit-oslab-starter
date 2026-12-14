@@ -24,6 +24,7 @@ def put(path, data):
 trace = '--trace' in sys.argv[1:]
 semaphore = '--semaphore' in sys.argv[1:]
 shared_memory = '--shm' in sys.argv[1:]
+terminal = '--terminal' in sys.argv[1:]
 for name in ['testlab2.c', 'testlab2.sh']:
     put('/usr/root/' + name, (root / 'common/files' / name).read_bytes())
 for name in ['iam.c', 'whoami.c', 'boundary.c', 'runlab.sh']:
@@ -56,6 +57,14 @@ if shared_memory:
     for name in ['channel.h', 'producer.c', 'consumer.c', 'shmtest.c', 'maptest.c', 'runshm.sh']:
         put('/usr/root/' + name, (root / 'labs/shared-memory' / name).read_bytes())
     rc += b'/bin/sh /usr/root/runshm.sh > /dev/tty1 2>&1\n'
+if terminal:
+    console_inode = image.inode(image.lookup('/dev/tty0'))
+    if console_inode[0] & 0xf000 != 0x2000 or console_inode[6] != 0x400:
+        raise ValueError('Original /dev/tty0 is not the Linux 0.11 video console')
+    put('/usr/root/ttytest.c', (root / 'labs/terminal/ttytest.c').read_bytes())
+    rc += (b'cd /usr/root\n'
+           b'/usr/local/bin/gcc -o ttytest ttytest.c > /dev/tty1 2>&1 && '
+           b'./ttytest > /dev/tty1 2>&1 || echo TERM_FAILED > /dev/tty1\n')
 put('/etc/rc', rc)
 image.save()
 floppy = (root / 'linux-0.11/Image').read_bytes()

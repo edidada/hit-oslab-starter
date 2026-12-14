@@ -1,0 +1,43 @@
+name: HITOS Linux 0.11 terminal keyboard and VGA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [edidada/hitos-terminal]
+
+permissions:
+  contents: read
+
+jobs:
+  terminal:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Linux 0.11
+        run: |
+          mkdir -p validation/output
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib qemu-system-x86 ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+          set -o pipefail
+          make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Verify F12 toggles, raw keyboard input, VGA output and unaffected files
+        run: |
+          python3 validation/prepare_syscalls.py --terminal
+          python3 validation/run_qemu_terminal.py
+          for capture in validation/output/terminal-screen-*.ppm; do
+            ffmpeg -loglevel error -i "$capture" -frames:v 1 "${capture%.ppm}.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-terminal-evidence
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.png
+            validation/output/*.bin
+            linux-0.11/Image

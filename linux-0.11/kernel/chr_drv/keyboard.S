@@ -28,6 +28,7 @@ buf = 16
 mode:	.byte 0		/* caps, alt, ctrl and shift mode */
 leds:	.byte 2		/* num-lock, caps, scroll-lock mode (nom-lock on) */
 e0:	.byte 0
+f12_down:	.byte 0
 
 /*
  *  con_int is the real interrupt routine that reads the
@@ -483,6 +484,22 @@ do_self:
 	call put_queue
 none:	ret
 
+/* Toggle once per press, even if the keyboard repeats the make code. */
+f12_make:
+	cmpb $0,e0
+	jne none
+	cmpb $0,f12_down
+	jne none
+	movb $1,f12_down
+	call con_toggle_letter_mask
+	ret
+
+f12_break:
+	cmpb $0,e0
+	jne none
+	movb $0,f12_down
+	ret
+
 /*
  * minus has a routine of it's own, as a 'E0h' before
  * the scan code for minus means that the numeric keypad
@@ -522,7 +539,7 @@ key_table:
 	.long cursor,cursor,do_self,cursor	/* 4C-4F n5 right + end */
 	.long cursor,cursor,cursor,cursor	/* 50-53 dn pgdn ins del */
 	.long none,none,do_self,func		/* 54-57 sysreq ? < f11 */
-	.long func,none,none,none		/* 58-5B f12 ? ? ? */
+	.long f12_make,none,none,none		/* 58-5B f12 ? ? ? */
 	.long none,none,none,none		/* 5C-5F ? ? ? ? */
 	.long none,none,none,none		/* 60-63 ? ? ? ? */
 	.long none,none,none,none		/* 64-67 ? ? ? ? */
@@ -554,7 +571,7 @@ key_table:
 	.long none,none,none,none		/* CC-CF br br br br */
 	.long none,none,none,none		/* D0-D3 br br br br */
 	.long none,none,none,none		/* D4-D7 br br br br */
-	.long none,none,none,none		/* D8-DB br ? ? ? */
+	.long f12_break,none,none,none		/* D8-DB f12 release ? ? ? */
 	.long none,none,none,none		/* DC-DF ? ? ? ? */
 	.long none,none,none,none		/* E0-E3 e0 e1 ? ? */
 	.long none,none,none,none		/* E4-E7 ? ? ? ? */
