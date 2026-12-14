@@ -16,6 +16,7 @@ semaphore = '--semaphore' in sys.argv[1:]
 shared_memory = '--shm' in sys.argv[1:]
 terminal = '--terminal' in sys.argv[1:]
 proc = '--proc' in sys.argv[1:]
+disk_name = 'hdc-reboot.img' if '--proc-reboot' in sys.argv[1:] else 'hdc.img'
 end_marker = 'PROCESS_TRACE_END' if trace else 'GUEST_GRADERS_END'
 if semaphore:
     end_marker = 'SEMAPHORE_END'
@@ -30,7 +31,7 @@ romimage: file={out / 'BIOS-bochs-latest'}
 vgaromimage: file={out / 'vgabios.bin'}
 floppya: 1_44="{out / 'floppy.img'}", status=inserted
 ata0: enabled=1, ioaddr1=0x1f0, ioaddr2=0x3f0, irq=14
-ata0-master: type=disk, path="{out / 'hdc.img'}", mode=flat, cylinders=204, heads=16, spt=38
+ata0-master: type=disk, path="{out / disk_name}", mode=flat, cylinders=204, heads=16, spt=38
 boot: a
 log: {out / 'bochs.log'}
 panic: action=fatal

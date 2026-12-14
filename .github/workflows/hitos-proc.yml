@@ -31,9 +31,10 @@ jobs:
         run: |
           output=validation/output
           mkdir "$output/first-boot"
-          cp "$output"/{serial.log,result.json,address-probes.json,bochs-console.log,bochs-screen.png} "$output/first-boot/"
+          cp "$output"/{result.json,address-probes.json,bochs-console.log,bochs-screen.png} "$output/first-boot/"
           mv "$output/serial.log" "$output/first-boot/serial.log"
-          python3 validation/run_bochs_syscalls.py --trace --semaphore --shm --proc
+          python3 validation/prepare_proc_reboot.py
+          python3 validation/run_bochs_syscalls.py --trace --semaphore --shm --proc --proc-reboot
           grep '^PROC_NODE ' "$output/first-boot/serial.log" > "$output/first-boot/nodes.txt"
           grep '^PROC_NODE ' "$output/serial.log" > "$output/reboot-nodes.txt"
           test "$(wc -l < "$output/reboot-nodes.txt")" -eq 3
