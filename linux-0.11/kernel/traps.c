@@ -63,6 +63,7 @@ void irq13(void);
 static void die(char * str,long esp_ptr,long nr)
 {
 	long * esp = (long *) esp_ptr;
+	unsigned short ldt_selector;
 	int i;
 
 	printk("%s: %04x\n\r",str,nr&0xffff);
@@ -76,8 +77,9 @@ static void die(char * str,long esp_ptr,long nr)
 			printk("%p ",get_seg_long(0x17,i+(long *)esp[3]));
 		printk("\n");
 	}
-	str(i);
-	printk("Pid: %d, process nr: %d\n\r",current->pid,0xffff & i);
+	__asm__("sldt %0":"=rm" (ldt_selector));
+	printk("Pid: %d, process nr: %d\n\r",current->pid,
+		(ldt_selector - (FIRST_LDT_ENTRY<<3)) >> 4);
 	for(i=0;i<10;i++)
 		printk("%02x ",0xff & get_seg_byte(esp[1],(i+(char *)esp[0])));
 	printk("\n\r");

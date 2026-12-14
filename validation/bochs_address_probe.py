@@ -4,7 +4,7 @@ import re
 import time
 
 
-def probe_addresses(process, output, serial):
+def probe_addresses(process, output, serial, check_kernel_stack=False):
     results = []
     with (output / 'bochs-console.log').open('rb') as console:
         pending = b''
@@ -67,6 +67,15 @@ def probe_addresses(process, output, serial):
             # Linux 0.11 identity maps kernel and descriptor table memory.
             ldt_words = [word(ldt_descriptor), word(ldt_descriptor + 4)]
             ldt = segment_base(*ldt_words)
+            stack_context = {}
+            if check_kernel_stack:
+                tr = number(r'^tr:\s*(?:s=)?(0x[0-9a-f]+)', state)
+                assert tr == 0x20 and ldtr > 0x28, (tr, ldtr)
+                descriptor = gdtr + (tr >> 3) * 8
+                tss = segment_base(word(descriptor), word(descriptor + 4))
+                esp0, ss0 = word(tss + 4), word(tss + 8) & 0xffff
+                assert esp0 == (ldt & ~4095) + 4096 and ss0 == 0x10, (tss, ldt, esp0, ss0)
+                stack_context = dict(tr=tr, shared_tss=tss, kernel_esp0=esp0, kernel_ss0=ss0)
             descriptor = ldt + (ds >> 3) * 8
             data_words = [word(descriptor), word(descriptor + 4)]
             data_base = segment_base(*data_words)
@@ -87,6 +96,6 @@ def probe_addresses(process, output, serial):
                                 data_descriptor=descriptor, data_words=data_words, data_base=data_base,
                                 logical=logical, linear=linear, directory_entry=directory_entry,
                                 pde=pde, table_entry=table_entry, pte=pte, physical=physical,
-                                initial_value=initial, written_value=0))
+                                initial_value=initial, written_value=0, **stack_context))
             (output / 'address-probes.json').write_text(json.dumps(results, indent=2) + '\n')
             send('c')

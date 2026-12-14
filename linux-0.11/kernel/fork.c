@@ -15,10 +15,19 @@
 #include <linux/sched.h>
 #include <linux/process_trace.h>
 #include <linux/kernel.h>
+#include <linux/kernel_stack.h>
 #include <asm/segment.h>
 #include <asm/system.h>
 
 extern void write_verify(unsigned long address);
+
+/* Register frame consumed by ret_from_sys_call and its final iret. */
+struct fork_return_frame {
+	struct kernel_switch_frame kernel;
+	unsigned long eax, ebx, ecx, edx;
+	unsigned long fs, es, ds;
+	unsigned long eip, cs, flags, esp, ss;
+};
 
 long last_pid=0;
 
@@ -73,6 +82,7 @@ int copy_process(int nr,long ebp,long edi,long esi,long gs,long none,
 		long eip,long cs,long eflags,long esp,long ss)
 {
 	struct task_struct *p;
+	struct fork_return_frame *frame;
 	int i;
 	struct file *f;
 
@@ -91,29 +101,31 @@ int copy_process(int nr,long ebp,long edi,long esi,long gs,long none,
 	p->utime = p->stime = 0;
 	p->cutime = p->cstime = 0;
 	p->start_time = jiffies;
-	p->tss.back_link = 0;
-	p->tss.esp0 = PAGE_SIZE + (long) p;
-	p->tss.ss0 = 0x10;
-	p->tss.eip = eip;
-	p->tss.eflags = eflags;
-	p->tss.eax = 0;
-	p->tss.ecx = ecx;
-	p->tss.edx = edx;
-	p->tss.ebx = ebx;
-	p->tss.esp = esp;
-	p->tss.ebp = ebp;
-	p->tss.esi = esi;
-	p->tss.edi = edi;
-	p->tss.es = es & 0xffff;
-	p->tss.cs = cs & 0xffff;
-	p->tss.ss = ss & 0xffff;
-	p->tss.ds = ds & 0xffff;
-	p->tss.fs = fs & 0xffff;
-	p->tss.gs = gs & 0xffff;
-	p->tss.ldt = _LDT(nr);
-	p->tss.trace_bitmap = 0x80000000;
+	frame = (struct fork_return_frame *)(PAGE_SIZE + (long)p) - 1;
+	p->kernel_stack = (unsigned long)frame;
+	frame->kernel.gs = gs & 0xffff;
+	frame->kernel.fs = 0x17;
+	frame->kernel.es = frame->kernel.ds = 0x10;
+	frame->kernel.edi = edi;
+	frame->kernel.esi = esi;
+	frame->kernel.ebx = ebx;
+	frame->kernel.ebp = ebp;
+	frame->kernel.flags = 2; /* iret restores the child's user flags. */
+	frame->kernel.resume = ret_from_sys_call;
+	frame->eax = 0;
+	frame->ebx = ebx;
+	frame->ecx = ecx;
+	frame->edx = edx;
+	frame->fs = fs & 0xffff;
+	frame->es = es & 0xffff;
+	frame->ds = ds & 0xffff;
+	frame->eip = eip;
+	frame->cs = cs & 0xffff;
+	frame->flags = eflags;
+	frame->esp = esp;
+	frame->ss = ss & 0xffff;
 	if (last_task_used_math == current)
-		__asm__("clts ; fnsave %0"::"m" (p->tss.i387));
+		__asm__ volatile ("clts ; fnsave %0 ; fwait ; frstor %0":"=m" (p->i387));
 	if (copy_mem(nr,p)) {
 		task[nr] = NULL;
 		free_page((long) p);
@@ -128,7 +140,6 @@ int copy_process(int nr,long ebp,long edi,long esi,long gs,long none,
 		current->root->i_count++;
 	if (current->executable)
 		current->executable->i_count++;
-	set_tss_desc(gdt+(nr<<1)+FIRST_TSS_ENTRY,&(p->tss));
 	set_ldt_desc(gdt+(nr<<1)+FIRST_LDT_ENTRY,&(p->ldt));
 	p->trace_state = 0;
 	process_trace(p, 'N');

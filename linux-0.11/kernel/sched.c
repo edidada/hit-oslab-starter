@@ -12,6 +12,7 @@
  */
 #include <linux/sched.h>
 #include <linux/kernel.h>
+#include <linux/kernel_stack.h>
 #include <linux/process_trace.h>
 #include <linux/sys.h>
 #include <linux/fdreg.h>
@@ -57,6 +58,7 @@ union task_union {
 };
 
 static union task_union init_task = {INIT_TASK,};
+struct tss_struct kernel_tss;
 
 long volatile jiffies=0;
 long startup_time=0;
@@ -81,11 +83,11 @@ void math_state_restore()
 		return;
 	__asm__("fwait");
 	if (last_task_used_math) {
-		__asm__("fnsave %0"::"m" (last_task_used_math->tss.i387));
+		__asm__ volatile ("fnsave %0":"=m" (last_task_used_math->i387));
 	}
 	last_task_used_math=current;
 	if (current->used_math) {
-		__asm__("frstor %0"::"m" (current->tss.i387));
+		__asm__ volatile ("frstor %0"::"m" (current->i387));
 	} else {
 		__asm__("fninit"::);
 		current->used_math=1;
@@ -143,7 +145,9 @@ void schedule(void)
 	    (current == task[0] || current->trace_state == 'R'))
 		process_trace(current, 'J');
 	process_trace(task[next], 'R');
-	switch_to(next);
+	if (task[next] != current)
+		switch_kernel_stack(&current->kernel_stack,task[next]->kernel_stack,
+				    task[next],_LDT(next),PAGE_SIZE+(long)task[next]);
 }
 
 int sys_pause(void)
@@ -394,7 +398,10 @@ void sched_init(void)
 
 	if (sizeof(struct sigaction) != 16)
 		panic("Struct sigaction MUST be 16 bytes");
-	set_tss_desc(gdt+FIRST_TSS_ENTRY,&(init_task.task.tss));
+	kernel_tss.esp0 = PAGE_SIZE + (long)&init_task;
+	kernel_tss.ss0 = 0x10;
+	kernel_tss.trace_bitmap = 0x80000000;
+	set_tss_desc(gdt+FIRST_TSS_ENTRY,&kernel_tss);
 	set_ldt_desc(gdt+FIRST_LDT_ENTRY,&(init_task.task.ldt));
 	p = gdt+2+FIRST_TSS_ENTRY;
 	for(i=1;i<NR_TASKS;i++) {

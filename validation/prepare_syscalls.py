@@ -26,6 +26,7 @@ semaphore = '--semaphore' in sys.argv[1:]
 shared_memory = '--shm' in sys.argv[1:]
 terminal = '--terminal' in sys.argv[1:]
 proc = '--proc' in sys.argv[1:]
+kernel_stack = '--kernel-stack' in sys.argv[1:]
 for name in ['testlab2.c', 'testlab2.sh']:
     put('/usr/root/' + name, (root / 'common/files' / name).read_bytes())
 for name in ['iam.c', 'whoami.c', 'boundary.c', 'runlab.sh']:
@@ -72,6 +73,11 @@ if proc:
            b'cat /proc/psinfo /proc/hdinfo /proc/inodeinfo > /dev/tty1 2>&1 && '
            b'/usr/local/bin/gcc -o proctest proctest.c > /dev/tty1 2>&1 && '
            b'./proctest > /dev/tty1 2>&1 || echo PROC_FAILED > /dev/tty1\n')
+if kernel_stack:
+    put('/usr/root/switchtest.c', (root / 'labs/kernel-stack/switchtest.c').read_bytes())
+    rc += (b'cd /usr/root\n'
+           b'/usr/local/bin/gcc -o switchtest switchtest.c > /dev/tty1 2>&1 && '
+           b'./switchtest > /dev/tty1 2>&1 || echo SWITCH_FAILED > /dev/tty1\n')
 put('/etc/rc', rc)
 image.save()
 floppy = (root / 'linux-0.11/Image').read_bytes()

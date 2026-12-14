@@ -16,6 +16,7 @@ semaphore = '--semaphore' in sys.argv[1:]
 shared_memory = '--shm' in sys.argv[1:]
 terminal = '--terminal' in sys.argv[1:]
 proc = '--proc' in sys.argv[1:]
+kernel_stack = '--kernel-stack' in sys.argv[1:]
 disk_name = 'hdc-reboot.img' if '--proc-reboot' in sys.argv[1:] else 'hdc.img'
 end_marker = 'PROCESS_TRACE_END' if trace else 'GUEST_GRADERS_END'
 if semaphore:
@@ -26,6 +27,8 @@ if terminal:
     end_marker = 'TERM_END'
 if proc:
     end_marker = 'PROC_END'
+if kernel_stack:
+    end_marker = 'SWITCH_END'
 config = f'''megs: 16
 romimage: file={out / 'BIOS-bochs-latest'}
 vgaromimage: file={out / 'vgabios.bin'}
@@ -60,7 +63,7 @@ with (out / 'xvfb.log').open('w') as xlog, (out / 'bochs-console.log').open('w')
                                    stdin=subprocess.PIPE, env=env)
         if shared_memory:
             from bochs_address_probe import probe_addresses
-            probe_addresses(process, out, serial)
+            probe_addresses(process, out, serial, check_kernel_stack=kernel_stack)
         elif terminal:
             from bochs_terminal_probe import verify_terminal
             verify_terminal(process, out, serial, env)
@@ -72,7 +75,8 @@ with (out / 'xvfb.log').open('w') as xlog, (out / 'bochs-console.log').open('w')
             if (end_marker in text or process.poll() is not None
                     or (semaphore and 'SEMAPHORE_FAILED' in text)
                     or (shared_memory and 'SHM_FAILED' in text)
-                    or (proc and 'PROC_FAILED' in text)):
+                    or (proc and 'PROC_FAILED' in text)
+                    or (kernel_stack and 'SWITCH_FAILED' in text)):
                 break
             time.sleep(1)
     finally:
@@ -109,9 +113,14 @@ if shared_memory:
 if terminal:
     checks['guest_terminal_finished'] = 'TERM_END' in text
 if proc:
-    checks['guest_proc_finished'] = end_marker in text and 'PROC_FAILED' not in text
+    checks['guest_proc_finished'] = 'PROC_END' in text and 'PROC_FAILED' not in text
     for marker in ('PROC_NODES_OK', 'PROC_OFFSETS_OK', 'PROC_LIVE_OK', 'PROC_BITMAPS_OK'):
         checks[marker.lower()] = marker in text
+if kernel_stack:
+    checks['guest_kernel_stack_finished'] = 'SWITCH_END' in text and 'SWITCH_FAILED' not in text
+    checks['single_task_register'] = 'SWITCH_REGISTERS_END tr=0020,0020' in text
+    checks['fork_and_x87_preserved'] = 'SWITCH_X87_END parent=12345 child=54321' in text
+    checks['blocking_round_trips_and_cow'] = 'SWITCH_PIPES_END turns=64 private=17' in text
 result = {'checks': checks, 'emulator': 'Bochs',
           'geometry': {'cylinders': 204, 'heads': 16, 'sectors': 38},
           'elapsed_seconds': time.monotonic() - started,

@@ -1,0 +1,45 @@
+name: HITOS Linux 0.11 kernel stack switching
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [edidada/hitos-kernel-stack]
+
+permissions:
+  contents: read
+
+jobs:
+  kernel-stack:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and inspect the Linux 0.11 kernel
+        run: |
+          mkdir -p validation/output
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+          set -o pipefail
+          make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+          objdump -dr linux-0.11/kernel/kernel_stack.o > validation/output/kernel-stack-disassembly.txt
+          grep -q 'lldt' validation/output/kernel-stack-disassembly.txt
+          grep -q 'mov.*%edx,%esp' validation/output/kernel-stack-disassembly.txt
+          if objdump -dr linux-0.11/kernel/sched.o | grep -E '\bljmp\b'; then exit 1; fi
+      - name: Verify task switching and earlier Linux 0.11 labs inside Bochs
+        run: |
+          python3 validation/prepare_syscalls.py --trace --semaphore --shm --proc --kernel-stack
+          python3 validation/run_bochs_syscalls.py --trace --semaphore --shm --proc --kernel-stack
+          python3 validation/audit_process_trace.py 15
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-kernel-stack-evidence
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.txt
+            validation/output/*.png
+            linux-0.11/Image
