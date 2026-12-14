@@ -1,0 +1,34 @@
+name: HITOS BIOS boot sector and SETUP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [edidada/hitos-boot]
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble boot sector and real-mode setup
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 bochs bochs-x xvfb ffmpeg
+          mkdir -p validation/output
+          for stage in bootsect setup; do
+            as86 -0 -a -o "validation/output/$stage.o" "labs/boot/$stage.s"
+            ld86 -0 -d -s -o "validation/output/$stage.bin" "validation/output/$stage.o"
+          done
+      - name: Verify the boot flow, VGA output and hardware data in Bochs
+        run: python3 validation/run_bochs_boot.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-boot-evidence
+          path: |
+            validation/output/boot*
+            validation/output/setup.bin
