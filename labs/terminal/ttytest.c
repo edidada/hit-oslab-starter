@@ -46,6 +46,7 @@ int main(void)
         }
         printf("TERM_KEYBOARD_OK %d\n", stage);
         fflush(stdout);
+        __asm__ volatile ("xchgw %bx,%bx");
     }
     close(console);
     puts("TERM_END");

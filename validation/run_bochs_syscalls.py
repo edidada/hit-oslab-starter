@@ -14,11 +14,14 @@ serial = out / 'serial.log'
 trace = '--trace' in sys.argv[1:]
 semaphore = '--semaphore' in sys.argv[1:]
 shared_memory = '--shm' in sys.argv[1:]
+terminal = '--terminal' in sys.argv[1:]
 end_marker = 'PROCESS_TRACE_END' if trace else 'GUEST_GRADERS_END'
 if semaphore:
     end_marker = 'SEMAPHORE_END'
 if shared_memory:
     end_marker = 'SHM_END'
+if terminal:
+    end_marker = 'TERM_END'
 config = f'''megs: 16
 romimage: file={out / 'BIOS-bochs-latest'}
 vgaromimage: file={out / 'vgabios.bin'}
@@ -37,7 +40,7 @@ clock: sync=none, time0=local
 mouse: enabled=0
 com1: enabled=1, mode=file, dev={serial}
 '''
-if shared_memory:
+if shared_memory or terminal:
     config += 'magic_break: enabled=1\n'
 (out / 'bochsrc.txt').write_text(config)
 env = dict(os.environ, DISPLAY=':99')
@@ -54,6 +57,9 @@ with (out / 'xvfb.log').open('w') as xlog, (out / 'bochs-console.log').open('w')
         if shared_memory:
             from bochs_address_probe import probe_addresses
             probe_addresses(process, out, serial)
+        elif terminal:
+            from bochs_terminal_probe import verify_terminal
+            verify_terminal(process, out, serial, env)
         else:
             process.stdin.write(b'c\n')
             process.stdin.flush()
@@ -95,6 +101,8 @@ if semaphore:
     checks['guest_semaphore_finished'] = 'SEMAPHORE_END' in text
 if shared_memory:
     checks['guest_shared_memory_finished'] = end_marker in text
+if terminal:
+    checks['guest_terminal_finished'] = end_marker in text
 result = {'checks': checks, 'emulator': 'Bochs',
           'geometry': {'cylinders': 204, 'heads': 16, 'sectors': 38},
           'elapsed_seconds': time.monotonic() - started,
