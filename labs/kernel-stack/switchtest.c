@@ -32,9 +32,7 @@ static int checked_fork(void)
                       "movl $-1,%%eax\n"
                       "1: popl %%ebp\n\t"
                       "popfl"
-                      : "=a" (pid), "=b" (bx), "=c" (cx), "=d" (dx), "=S" (si), "=D" (di)
-                      :
-                      : "memory");
+                      : "=a" (pid), "=b" (bx), "=c" (cx), "=d" (dx), "=S" (si), "=D" (di));
     if (bx != 0x11223344 || cx != 0x22334455 || dx != 0x33445566
             || si != 0x44556677 || di != 0x55667788)
         return -1;
