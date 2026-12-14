@@ -14,13 +14,24 @@ struct selectors {
 
 static int checked_fork(void)
 {
-    int pid = 2;
-    unsigned long bx = 0x11223344, cx = 0x22334455, dx = 0x33445566;
-    unsigned long si = 0x44556677, di = 0x55667788;
+    int pid;
+    unsigned long bx, cx, dx, si, di;
 
-    __asm__ volatile ("int $0x80"
+    __asm__ volatile ("pushl %%ebp\n\t"
+                      "movl $0x66778899,%%ebp\n\t"
+                      "movl $0x11223344,%%ebx\n\t"
+                      "movl $0x22334455,%%ecx\n\t"
+                      "movl $0x33445566,%%edx\n\t"
+                      "movl $0x44556677,%%esi\n\t"
+                      "movl $0x55667788,%%edi\n\t"
+                      "movl $2,%%eax\n\t"
+                      "int $0x80\n\t"
+                      "cmpl $0x66778899,%%ebp\n\t"
+                      "je 1f\n\t"
+                      "movl $-1,%%eax\n"
+                      "1: popl %%ebp"
                       : "=a" (pid), "=b" (bx), "=c" (cx), "=d" (dx), "=S" (si), "=D" (di)
-                      : "0" (pid), "1" (bx), "2" (cx), "3" (dx), "4" (si), "5" (di)
+                      :
                       : "memory", "cc");
     if (bx != 0x11223344 || cx != 0x22334455 || dx != 0x33445566
             || si != 0x44556677 || di != 0x55667788)
