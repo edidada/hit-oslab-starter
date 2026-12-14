@@ -65,8 +65,6 @@ def verify_terminal(process, output, serial, env):
                 keys(window, 'key', 'F12')
             keys(window, 'key', '--delay', '150', 'x', 'Return')
             poll(prompt, f'VGA capture breakpoint {stage}')
-            if not serial_has(f'TERM_KEYBOARD_OK {stage}'):
-                raise RuntimeError(f'Unchanged keyboard input was not observed at stage {stage}')
             dump = output / f'terminal-vga-{stage}.bin'
             send(f'writemem "{dump}" 0xb8000 0x8000')
             poll(prompt, f'VGA capture result {stage}')
@@ -90,6 +88,10 @@ def verify_terminal(process, output, serial, env):
                             'vga_offset': 2 * offset, 'vga_sha256': hashlib.sha256(vga).hexdigest()})
             send('c')
         poll(lambda: serial_has('TERM_END'), 'terminal fixture completion')
+        # The UART can still hold queued bytes when a magic breakpoint stops the VM.
+        for stage in range(4):
+            if not serial_has(f'TERM_KEYBOARD_OK {stage}'):
+                raise RuntimeError(f'Unchanged keyboard input was not observed at stage {stage}')
     evidence = {'emulator': 'Bochs', 'screens': results, 'file_and_serial_preserved': True,
                 'keyboard_input_preserved': True}
     (output / 'terminal-result.json').write_text(json.dumps(evidence, indent=2) + '\n')
