@@ -1,6 +1,7 @@
 """Prepare a disposable copy of the original course disk; no guest execution."""
 import hashlib
 import json
+import struct
 import sys
 import tarfile
 from pathlib import Path
@@ -27,6 +28,7 @@ shared_memory = '--shm' in sys.argv[1:]
 terminal = '--terminal' in sys.argv[1:]
 proc = '--proc' in sys.argv[1:]
 kernel_stack = '--kernel-stack' in sys.argv[1:]
+swap = '--swap' in sys.argv[1:]
 for name in ['testlab2.c', 'testlab2.sh']:
     put('/usr/root/' + name, (root / 'common/files' / name).read_bytes())
 for name in ['iam.c', 'whoami.c', 'boundary.c', 'runlab.sh']:
@@ -78,6 +80,28 @@ if kernel_stack:
     rc += (b'cd /usr/root\n'
            b'/usr/local/bin/gcc -o switchtest switchtest.c > /dev/tty1 2>&1 && '
            b'./switchtest > /dev/tty1 2>&1 || echo SWITCH_FAILED > /dev/tty1\n')
+if swap:
+    put('/usr/root/swaptest.c', (root / 'labs/swap/swaptest.c').read_bytes())
+    rc += (b'cd /usr/root\n'
+           b'/usr/local/bin/gcc -o swaptest swaptest.c > /dev/tty1 2>&1 && '
+           b'./swaptest > /dev/tty1 2>&1 && '
+           b'echo "SWAPINFO_BEGIN after_exit" > /dev/tty1 && '
+           b'cat /proc/swapinfo > /dev/tty1 2>&1 && '
+           b'echo "SWAPINFO_END after_exit" > /dev/tty1 && '
+           b'echo SWAP_END > /dev/tty1 || echo SWAP_FAILED > /dev/tty1\n')
+    # Build 4 MB flat IDE slave swap disk (cyl=16, heads=16, spt=32 => 8192 sectors)
+    swap_bytes = bytearray(16 * 16 * 32 * 512)
+    start_sect = 32
+    nr_sects = 16 * 16 * 32 - start_sect  # 8160 sectors = 1020 4KB pages
+    # Partition 1 entry at MBR offset 0x1BE (type 0x82 = Linux swap)
+    swap_bytes[0x1BE:0x1CE] = struct.pack('<BBBBBBBBII', 0, 1, 1, 0, 0x82, 15, 32, 15, start_sect, nr_sects)
+    swap_bytes[510:512] = b'\x55\xaa'
+    hdr_off = start_sect * 512
+    num_pages = nr_sects // 8  # 1020 pages (page 0 = header, pages 1..1019 = 1019 usable)
+    for pg in range(1, num_pages):
+        swap_bytes[hdr_off + (pg >> 3)] |= (1 << (pg & 7))
+    swap_bytes[hdr_off + 4086 : hdr_off + 4096] = b'SWAP-SPACE'
+    (out / 'swap.img').write_bytes(swap_bytes)
 put('/etc/rc', rc)
 image.save()
 floppy = (root / 'linux-0.11/Image').read_bytes()

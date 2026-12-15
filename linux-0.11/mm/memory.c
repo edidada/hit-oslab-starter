@@ -62,7 +62,7 @@ static unsigned char mem_map [ PAGING_PAGES ] = {0,};
  * Get physical address of first (actually last :-) free page, and mark it
  * used. If no free pages left, return 0.
  */
-unsigned long get_free_page(void)
+unsigned long get_raw_free_page(void)
 {
 unsigned long __res = 0;
 unsigned long count = PAGING_PAGES;
@@ -83,6 +83,35 @@ __asm__ volatile ("std ; repne ; scasb\n\t"
 	: "i" (LOW_MEM)
 	: "edx", "cc", "memory");
 return __res;
+}
+
+unsigned long get_free_page(void)
+{
+	unsigned long page = get_raw_free_page();
+	if (page)
+		return page;
+	return swap_out_page();
+}
+
+unsigned long mm_high_memory(void)
+{
+	return (unsigned long) HIGH_MEMORY;
+}
+
+unsigned char mm_mem_map_ref(unsigned long addr)
+{
+	if (addr < LOW_MEM || addr >= (unsigned long) HIGH_MEMORY)
+		return USED;
+	return mem_map[MAP_NR(addr)];
+}
+
+int mm_free_page_count(void)
+{
+	int i, free_pages = 0;
+	for (i = 0; i < PAGING_PAGES; i++)
+		if (!mem_map[i])
+			free_pages++;
+	return free_pages;
 }
 
 /*
@@ -123,6 +152,8 @@ int free_page_tables(unsigned long from,unsigned long size)
 		for (nr=0 ; nr<1024 ; nr++) {
 			if (1 & *pg_table)
 				free_page(0xfffff000 & *pg_table);
+			else if (*pg_table)
+				swap_free((*pg_table) >> 1);
 			*pg_table = 0;
 			pg_table++;
 		}
@@ -175,8 +206,13 @@ int copy_page_tables(unsigned long from,unsigned long to,long size)
 		nr = (from==0)?0xA0:1024;
 		for ( ; nr-- > 0 ; from_page_table++,to_page_table++) {
 			this_page = *from_page_table;
-			if (!(1 & this_page))
+			if (!this_page)
 				continue;
+			if (!(1 & this_page)) {
+				swap_dup(this_page >> 1);
+				*to_page_table = this_page;
+				continue;
+			}
 			if (!(this_page & PTE_SHARED))
 				this_page &= ~2;
 			*to_page_table = this_page;
@@ -393,9 +429,18 @@ void do_no_page(unsigned long error_code,unsigned long address)
 	int nr[4];
 	unsigned long tmp;
 	unsigned long page;
+	unsigned long *pde, *pte;
 	int block,i;
 
 	address &= 0xfffff000;
+	pde = (unsigned long *) ((address >> 20) & 0xffc);
+	if (*pde & 1) {
+		pte = (unsigned long *) (0xfffff000 & *pde) + ((address >> 12) & 0x3ff);
+		if (*pte && !(*pte & 1)) {
+			swap_in(pte);
+			return;
+		}
+	}
 	tmp = address - current->start_code;
 	if (!current->executable || tmp >= current->end_data) {
 		get_empty_page(address);

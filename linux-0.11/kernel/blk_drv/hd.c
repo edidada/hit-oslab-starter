@@ -66,6 +66,15 @@ __asm__("cld;rep;outsw"::"d" (port),"S" (buf),"c" (nr))
 
 extern void hd_interrupt(void);
 extern void rd_load(void);
+extern void swap_init(void);
+
+unsigned long hd_partition_sectors(int dev)
+{
+	int minor = MINOR(dev);
+	if (MAJOR(dev) != 3 || minor < 0 || minor >= 5 * NR_HD)
+		return 0;
+	return (unsigned long) hd[minor].nr_sects;
+}
 
 /* This may be used only once, enforced by 'static int callable' */
 int sys_setup(void * BIOS)
@@ -155,6 +164,7 @@ int sys_setup(void * BIOS)
 		printk("Partition table%s ok.\n\r",(NR_HD>1)?"s":"");
 	rd_load();
 	mount_root();
+	swap_init();
 	return (0);
 }
 
@@ -301,7 +311,7 @@ void do_hd_request(void)
 	INIT_REQUEST;
 	dev = MINOR(CURRENT->dev);
 	block = CURRENT->sector;
-	if (dev >= 5*NR_HD || block+2 > hd[dev].nr_sects) {
+	if (dev >= 5*NR_HD || block + CURRENT->nr_sectors > hd[dev].nr_sects) {
 		end_request(0);
 		goto repeat;
 	}

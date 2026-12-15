@@ -173,14 +173,14 @@ static char * envp[] = { "HOME=/usr/root", NULL };
 
 static void init_proc(void)
 {
-	static const char *paths[] = { "/proc/psinfo", "/proc/hdinfo", "/proc/inodeinfo" };
+	static const char *paths[] = { "/proc/psinfo", "/proc/hdinfo", "/proc/inodeinfo", "/proc/swapinfo" };
 	int node;
 
 	if (mkdir("/proc",0755) < 0 && errno != EEXIST) {
 		printf("Could not create /proc (%d)\n\r",errno);
 		return;
 	}
-	for (node = PROC_PSINFO; node <= PROC_INODEINFO; node++)
+	for (node = PROC_PSINFO; node <= PROC_SWAPINFO; node++)
 		if (mknod(paths[node],S_IFPROC|0444,node) < 0 && errno != EEXIST)
 			printf("Could not create %s (%d)\n\r",paths[node],errno);
 }

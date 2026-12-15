@@ -4,6 +4,7 @@
 #define PROC_PSINFO 0
 #define PROC_HDINFO 1
 #define PROC_INODEINFO 2
+#define PROC_SWAPINFO 3
 
 struct file;
 struct proc_snapshot;

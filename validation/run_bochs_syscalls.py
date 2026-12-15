@@ -17,6 +17,7 @@ shared_memory = '--shm' in sys.argv[1:]
 terminal = '--terminal' in sys.argv[1:]
 proc = '--proc' in sys.argv[1:]
 kernel_stack = '--kernel-stack' in sys.argv[1:]
+swap = '--swap' in sys.argv[1:]
 disk_name = 'hdc-reboot.img' if '--proc-reboot' in sys.argv[1:] else 'hdc.img'
 end_marker = 'PROCESS_TRACE_END' if trace else 'GUEST_GRADERS_END'
 if semaphore:
@@ -29,13 +30,20 @@ if proc:
     end_marker = 'PROC_END'
 if kernel_stack:
     end_marker = 'SWITCH_END'
-config = f'''megs: 16
+if swap:
+    end_marker = 'SWAP_END'
+megs = 4 if swap else 16
+slave_line = (
+    f'ata0-slave: type=disk, path="{out / "swap.img"}", mode=flat, cylinders=16, heads=16, spt=32\n'
+    if swap else ''
+)
+config = f'''megs: {megs}
 romimage: file={out / 'BIOS-bochs-latest'}
 vgaromimage: file={out / 'vgabios.bin'}
 floppya: 1_44="{out / 'floppy.img'}", status=inserted
 ata0: enabled=1, ioaddr1=0x1f0, ioaddr2=0x3f0, irq=14
 ata0-master: type=disk, path="{out / disk_name}", mode=flat, cylinders=204, heads=16, spt=38
-boot: a
+{slave_line}boot: a
 log: {out / 'bochs.log'}
 panic: action=fatal
 error: action=report
@@ -76,7 +84,8 @@ with (out / 'xvfb.log').open('w') as xlog, (out / 'bochs-console.log').open('w')
                     or (semaphore and 'SEMAPHORE_FAILED' in text)
                     or (shared_memory and 'SHM_FAILED' in text)
                     or (proc and 'PROC_FAILED' in text)
-                    or (kernel_stack and 'SWITCH_FAILED' in text)):
+                    or (kernel_stack and 'SWITCH_FAILED' in text)
+                    or (swap and 'SWAP_FAILED' in text)):
                 break
             time.sleep(1)
     finally:
@@ -121,6 +130,10 @@ if kernel_stack:
     checks['single_task_register'] = 'SWITCH_REGISTERS_END tr=0020,0020' in text
     checks['fork_and_x87_preserved'] = 'SWITCH_X87_END parent=12345 child=54321' in text
     checks['blocking_round_trips_and_cow'] = 'SWITCH_PIPES_END turns=64 private=17' in text
+if swap:
+    checks['guest_swap_finished'] = 'SWAP_END' in text and 'SWAP_FAILED' not in text
+    checks['swap_integrity_ok'] = 'SWAP_INTEGRITY_OK pages=820' in text
+    checks['swap_fork_cow_ok'] = 'SWAP_FORK_COW_OK' in text
 result = {'checks': checks, 'emulator': 'Bochs',
           'geometry': {'cylinders': 204, 'heads': 16, 'sectors': 38},
           'elapsed_seconds': time.monotonic() - started,

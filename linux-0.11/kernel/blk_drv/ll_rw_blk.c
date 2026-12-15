@@ -154,6 +154,42 @@ void ll_rw_block(int rw, struct buffer_head * bh)
 	make_request(major,rw,bh);
 }
 
+void ll_rw_page(int rw, int dev, int page, char *buffer)
+{
+	unsigned int major;
+	struct request *req;
+
+	major = MAJOR(dev);
+	if (major >= NR_BLK_DEV || !(blk_dev[major].request_fn))
+		panic("ll_rw_page: nonexistent block device");
+	if (rw != READ && rw != WRITE)
+		panic("ll_rw_page: bad rw command");
+
+	cli();
+	while (1) {
+		req = request + NR_REQUEST;
+		while (--req >= request)
+			if (req->dev < 0)
+				break;
+		if (req >= request)
+			break;
+		sleep_on(&wait_for_request);
+	}
+	req->dev = dev;
+	req->cmd = rw;
+	req->errors = 0;
+	req->sector = ((unsigned long) page) << 3;
+	req->nr_sectors = 8;
+	req->buffer = buffer;
+	req->waiting = current;
+	req->bh = NULL;
+	req->next = NULL;
+	current->state = TASK_UNINTERRUPTIBLE;
+	add_request(major + blk_dev, req);
+	schedule();
+	sti();
+}
+
 void blk_dev_init(void)
 {
 	int i;

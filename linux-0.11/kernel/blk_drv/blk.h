@@ -116,7 +116,7 @@ static inline void end_request(int uptodate)
 	if (!uptodate) {
 		printk(DEVICE_NAME " I/O error\n\r");
 		printk("dev %04x, block %d\n\r",CURRENT->dev,
-			CURRENT->bh->b_blocknr);
+			CURRENT->bh ? CURRENT->bh->b_blocknr : (int)(CURRENT->sector >> 1));
 	}
 	wake_up(&CURRENT->waiting);
 	wake_up(&wait_for_request);

@@ -1,0 +1,45 @@
+name: HITOS Linux 0.11 swap partition and Clock page replacement
+on:
+  workflow_dispatch:
+  push:
+    branches: [edidada/hitos-swap]
+permissions:
+  contents: read
+jobs:
+  swap-and-page-replacement:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Linux 0.11 with swap and Clock page replacement
+        run: |
+          mkdir -p validation/output
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+          set -o pipefail
+          make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Run Bochs 2.7 4MB swap partition and Clock eviction acceptance test
+        run: |
+          python3 validation/prepare_syscalls.py --swap
+          python3 validation/run_bochs_syscalls.py --swap
+          python3 validation/audit_swap.py
+          cp validation/output/serial.log validation/output/swap-serial.log
+          cp validation/output/result.json validation/output/swap-result.json
+          cp validation/output/bochs-screen.png validation/output/swap-screen.png || true
+      - name: Run Bochs 2.7 16MB regression test (syscalls + proc + kernel-stack)
+        run: |
+          python3 validation/prepare_syscalls.py --proc --kernel-stack
+          python3 validation/run_bochs_syscalls.py --proc --kernel-stack
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-swap-evidence
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.txt
+            validation/output/*.png
+            linux-0.11/Image

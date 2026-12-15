@@ -82,12 +82,17 @@ int proc_open(struct file *file, unsigned int node)
 	struct proc_snapshot *snapshot;
 	int length;
 
-	if (node > PROC_INODEINFO)
+	if (node > PROC_SWAPINFO)
 		return -ENODEV;
 	snapshot = (struct proc_snapshot *) get_free_page();
 	if (!snapshot)
 		return -ENOMEM;
-	length = node == PROC_PSINFO ? psinfo(snapshot->text) : filesystem_info(snapshot->text,node);
+	if (node == PROC_PSINFO)
+		length = psinfo(snapshot->text);
+	else if (node == PROC_SWAPINFO)
+		length = swap_format_info(snapshot->text);
+	else
+		length = filesystem_info(snapshot->text,node);
 	if (length < 0) {
 		free_page((unsigned long) snapshot);
 		return length;
