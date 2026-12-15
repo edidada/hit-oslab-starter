@@ -105,6 +105,12 @@ unsigned char mm_mem_map_ref(unsigned long addr)
 	return mem_map[MAP_NR(addr)];
 }
 
+void mm_mem_map_set(unsigned long addr, unsigned char val)
+{
+	if (addr >= LOW_MEM && addr < (unsigned long) HIGH_MEMORY)
+		mem_map[MAP_NR(addr)] = val;
+}
+
 int mm_free_page_count(void)
 {
 	int i, free_pages = 0;

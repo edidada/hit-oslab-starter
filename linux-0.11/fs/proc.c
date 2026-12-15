@@ -77,6 +77,30 @@ static int filesystem_info(char *text, unsigned int node)
 		total,available,total - available);
 }
 
+static int swapinfo(char *text)
+{
+	struct swap_stats st;
+
+	swap_get_stats(&st);
+	return format(text,
+		"swap_active: %d\n"
+		"swap_total_pages: %u\n"
+		"swap_used_pages: %u\n"
+		"swap_out: %lu\n"
+		"swap_in: %lu\n"
+		"clock_second_chances: %lu\n"
+		"clock_scans: %lu\n"
+		"free_pages: %d\n",
+		st.swap_active,
+		st.swap_total_pages,
+		st.swap_used_pages,
+		st.swap_out,
+		st.swap_in,
+		st.clock_second_chances,
+		st.clock_scans,
+		st.free_pages);
+}
+
 int proc_open(struct file *file, unsigned int node)
 {
 	struct proc_snapshot *snapshot;
@@ -90,7 +114,7 @@ int proc_open(struct file *file, unsigned int node)
 	if (node == PROC_PSINFO)
 		length = psinfo(snapshot->text);
 	else if (node == PROC_SWAPINFO)
-		length = swap_format_info(snapshot->text);
+		length = swapinfo(snapshot->text);
 	else
 		length = filesystem_info(snapshot->text,node);
 	if (length < 0) {

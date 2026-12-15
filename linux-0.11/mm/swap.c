@@ -153,10 +153,46 @@ void swap_init(void)
 	}
 }
 
+static int count_user_ptes(unsigned long phys)
+{
+	int d, i, cnt = 0;
+	for (d = 16; d < 1024; d++) {
+		unsigned long pde = pg_dir[d];
+		unsigned long *tbl;
+		if (!(pde & PTE_PRESENT))
+			continue;
+		tbl = (unsigned long *) (pde & 0xfffff000UL);
+		for (i = 0; i < 1024; i++) {
+			unsigned long v = tbl[i];
+			if ((v & PTE_PRESENT) && !(v & PTE_SHARED) && ((v & 0xfffff000UL) == phys))
+				cnt++;
+		}
+	}
+	return cnt;
+}
+
+static void unmap_user_ptes(unsigned long phys, unsigned long swap_entry)
+{
+	int d, i;
+	for (d = 16; d < 1024; d++) {
+		unsigned long pde = pg_dir[d];
+		unsigned long *tbl;
+		if (!(pde & PTE_PRESENT))
+			continue;
+		tbl = (unsigned long *) (pde & 0xfffff000UL);
+		for (i = 0; i < 1024; i++) {
+			unsigned long v = tbl[i];
+			if ((v & PTE_PRESENT) && !(v & PTE_SHARED) && ((v & 0xfffff000UL) == phys))
+				tbl[i] = swap_entry;
+		}
+	}
+}
+
 /*
- * Evict one private user page using the Clock (Second-Chance) algorithm,
- * write it to SWAP_DEV, update its PTE to (swap_nr << 1), zero the reclaimed
- * physical frame, and return its physical address (with mem_map == 1).
+ * Evict one user page using the Clock (Second-Chance) algorithm (supports both
+ * private ref==1 and COW-shared ref>1 user pages), write it to SWAP_DEV,
+ * update PTE(s) to (swap_nr << 1), zero the reclaimed physical frame, and
+ * return its physical address (with mem_map == 1).
  */
 unsigned long swap_out_page(void)
 {
@@ -203,6 +239,7 @@ unsigned long swap_out_page(void)
 				unsigned long *pte = &pg_table[clock_pte];
 				unsigned long val = *pte;
 				unsigned long phys;
+				unsigned char ref;
 				unsigned int swap_nr;
 
 				clock_pte++;
@@ -215,7 +252,8 @@ unsigned long swap_out_page(void)
 				phys = val & 0xfffff000UL;
 				if (phys < LOW_MEM || phys >= high_mem)
 					continue;
-				if (mm_mem_map_ref(phys) != 1)
+				ref = mm_mem_map_ref(phys);
+				if (ref == 0 || ref >= 100)
 					continue;
 
 				/* Clock second chance: if Accessed bit is set, clear and skip. */
@@ -226,6 +264,10 @@ unsigned long swap_out_page(void)
 					continue;
 				}
 
+				/* For shared COW pages, verify all references are swappable user PTEs. */
+				if (ref > 1 && count_user_ptes(phys) != (int) ref)
+					continue;
+
 				/* Victim chosen! Allocate swap slot and evict. */
 				swap_nr = get_swap_slot_locked();
 				if (!swap_nr) {
@@ -234,7 +276,13 @@ unsigned long swap_out_page(void)
 				}
 
 				/* Mark non-present with swap slot BEFORE disk I/O. */
-				*pte = ((unsigned long) swap_nr) << 1;
+				if (ref == 1) {
+					*pte = ((unsigned long) swap_nr) << 1;
+				} else {
+					unmap_user_ptes(phys, ((unsigned long) swap_nr) << 1);
+					swap_map[swap_nr] = ref;
+					mm_mem_map_set(phys, 1);
+				}
 				invalidate();
 
 				ll_rw_page(WRITE, SWAP_DEV, (int) swap_nr, (char *) phys);
@@ -290,37 +338,14 @@ void swap_in(unsigned long *table_entry)
 	unlock_swap();
 }
 
-extern int vsprintf(char *buf, const char *fmt, va_list args);
-
-static int swap_fmt(char *buf, const char *fmt, ...)
+void swap_get_stats(struct swap_stats *st)
 {
-	va_list args;
-	int n;
-	va_start(args, fmt);
-	n = vsprintf(buf, fmt, args);
-	va_end(args);
-	return n;
-}
-
-int swap_format_info(char *buf)
-{
-	return swap_fmt(
-		buf,
-		"swap_active: %d\n"
-		"swap_total_pages: %u\n"
-		"swap_used_pages: %u\n"
-		"swap_out: %lu\n"
-		"swap_in: %lu\n"
-		"clock_second_chances: %lu\n"
-		"clock_scans: %lu\n"
-		"free_pages: %d\n",
-		swap_active,
-		swap_total_pages,
-		swap_used_pages,
-		swap_out_count,
-		swap_in_count,
-		clock_second_chances,
-		clock_scans,
-		mm_free_page_count()
-	);
+	st->swap_active = swap_active;
+	st->swap_total_pages = swap_total_pages;
+	st->swap_used_pages = swap_used_pages;
+	st->swap_out = swap_out_count;
+	st->swap_in = swap_in_count;
+	st->clock_second_chances = clock_second_chances;
+	st->clock_scans = clock_scans;
+	st->free_pages = mm_free_page_count();
 }
