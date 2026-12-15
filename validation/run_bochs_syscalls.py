@@ -58,6 +58,10 @@ com1: enabled=1, mode=file, dev={serial}
 if shared_memory or terminal:
     config += 'magic_break: enabled=1\n'
 (out / 'bochsrc.txt').write_text(config)
+if serial.exists():
+    serial.unlink()
+for lock_file in out.glob('*.lock'):
+    lock_file.unlink()
 env = dict(os.environ, DISPLAY=':99')
 started = time.monotonic()
 with (out / 'xvfb.log').open('w') as xlog, (out / 'bochs-console.log').open('w') as log:
