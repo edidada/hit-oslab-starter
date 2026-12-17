@@ -19,6 +19,10 @@ ifneq ($(TRACE_SLICE),)
 CFLAGS += -DPROCESS_TRACE_SLICE=$(TRACE_SLICE)
 endif
 
+ifneq ($(TRACE_RR),)
+CFLAGS += -DPROCESS_TRACE_RR=1
+endif
+
 .c.s:
 	$(CC) $(CFLAGS) \
 	-S -o $*.s $<

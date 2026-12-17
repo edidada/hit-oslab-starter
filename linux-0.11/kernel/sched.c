@@ -102,9 +102,17 @@ void math_state_restore()
  * tasks can run. It can not be killed, and it cannot sleep. The 'state'
  * information in task[0] is never used.
  */
+#ifdef PROCESS_TRACE_RR
+static int rr_last = 0;
+#endif
+
 void schedule(void)
 {
+#ifdef PROCESS_TRACE_RR
+	int i,next;
+#else
 	int i,next,c;
+#endif
 	struct task_struct ** p;
 
 /* check alarm, wake up any interruptible tasks that have got a signal */
@@ -122,6 +130,27 @@ void schedule(void)
 
 /* this is the scheduler proper: */
 
+#ifdef PROCESS_TRACE_RR
+	next = 0;
+	{
+		int cursor = rr_last;
+		if (cursor < 1 || cursor >= NR_TASKS)
+			cursor = 0;
+		for (i = 1; i < NR_TASKS; i++) {
+			int idx = cursor + i;
+			if (idx >= NR_TASKS)
+				idx -= (NR_TASKS - 1);
+			if (task[idx] && task[idx]->state == TASK_RUNNING) {
+				next = idx;
+				break;
+			}
+		}
+	}
+	if (next) {
+		task[next]->counter = PROCESS_TRACE_SLICE;
+		rr_last = next;
+	}
+#else
 	while (1) {
 		c = -1;
 		next = 0;
@@ -139,6 +168,7 @@ void schedule(void)
 				(*p)->counter = ((*p)->counter >> 1) +
 						(*p)->priority;
 	}
+#endif
 	if (task[next] != current &&
 	    (current == task[0] || current->trace_state == 'R'))
 		process_trace(current, 'J');

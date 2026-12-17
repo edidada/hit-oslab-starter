@@ -12,7 +12,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: [15, 5]
+        include:
+          - mode: priority
+            slice: 15
+          - mode: priority
+            slice: 5
+          - mode: rr
+            slice: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install original GCC 3.4 and Bochs
@@ -20,21 +26,22 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
           sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
-      - name: Build Linux 0.11 with the selected base time slice
+      - name: Build Linux 0.11 with the selected scheduler and time slice
         run: |
           mkdir -p validation/output
+          if [ "${{ matrix.mode }}" = "rr" ]; then extra=TRACE_RR=1; else extra=; fi
           set -o pipefail
-          make -C linux-0.11 -j1 TRACE_SLICE=${{ matrix.slice }} 2>&1 | tee validation/output/build.log
+          make -C linux-0.11 -j1 TRACE_SLICE=${{ matrix.slice }} $extra 2>&1 | tee validation/output/build.log
           sha256sum linux-0.11/Image > validation/output/kernel.sha256
       - name: Run original syscall tests and the concurrent workload in Bochs
         run: |
           python3 validation/prepare_syscalls.py --trace
           python3 validation/run_bochs_syscalls.py --trace
-          python3 validation/audit_process_trace.py ${{ matrix.slice }}
+          python3 validation/audit_process_trace.py ${{ matrix.slice }} ${{ matrix.mode }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hitos-process-trace-${{ matrix.slice }}
+          name: hitos-process-trace-${{ matrix.mode }}-${{ matrix.slice }}
           path: |
             validation/output/*.log
             validation/output/*.json

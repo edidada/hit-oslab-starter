@@ -6,6 +6,19 @@ import sys
 from pathlib import Path
 from minix_image import MinixImage
 
+slice_ticks = int(sys.argv[1])
+mode_arg = sys.argv[2] if len(sys.argv) > 2 else 'priority'
+modes = {
+    'priority': 'linux-0.11-priority',
+    'linux-0.11': 'linux-0.11-priority',
+    'linux-0.11-priority': 'linux-0.11-priority',
+    'rr': 'fixed-slice-round-robin',
+    'round-robin': 'fixed-slice-round-robin',
+    'fixed-slice-round-robin': 'fixed-slice-round-robin',
+}
+assert mode_arg in modes, f'unknown scheduler mode: {mode_arg}'
+algorithm = modes[mode_arg]
+
 out = Path(__file__).resolve().parent / 'output'
 serial = (out / 'serial.log').read_text()
 sample, _, content = serial.partition('TRACE_FILE_BEGIN\n')
@@ -60,13 +73,15 @@ assert max(row['created_tick'] for row in stats) < min(row['exit_tick'] for row 
 assert events[parent][-1][0] == 'E'
 assert events[parent][-1][1] >= max(row['exit_tick'] for row in stats)
 span = max(row['exit_tick'] for row in stats) - min(row['created_tick'] for row in stats)
-result = dict(time_slice_ticks=int(sys.argv[1]), sample_sha256=hashlib.sha256(
+result = dict(algorithm=algorithm, time_slice_ticks=slice_ticks, sample_sha256=hashlib.sha256(
     (out.parent.parent / 'labs/process-trace/process.c').read_bytes()).hexdigest(),
     state_count=len(records.splitlines()), tracked_processes=len(events),
     serialized_trace_matches_disk_prefix=True, children=stats,
     average_wait_ticks=sum(row['ready_ticks'] for row in stats)/len(stats),
     average_turnaround_ticks=sum(row['turnaround_ticks'] for row in stats)/len(stats),
     average_cpu_ticks=sum(row['running_ticks'] for row in stats)/len(stats),
+    span_ticks=span,
+    total_child_dispatches=sum(row['dispatches'] for row in stats),
     throughput_children_per_second=100*len(stats)/span)
 (out / 'trace-statistics.json').write_text(json.dumps(result, indent=2)+'\n')
 print(json.dumps(result, indent=2))
