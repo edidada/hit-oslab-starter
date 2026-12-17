@@ -88,6 +88,7 @@ static int swapinfo(char *text)
 		"swap_used_pages: %u\n"
 		"swap_out: %lu\n"
 		"swap_in: %lu\n"
+		"swap_io_errors: %lu\n"
 		"clock_second_chances: %lu\n"
 		"clock_scans: %lu\n"
 		"free_pages: %d\n",
@@ -96,6 +97,7 @@ static int swapinfo(char *text)
 		st.swap_used_pages,
 		st.swap_out,
 		st.swap_in,
+		st.swap_io_errors,
 		st.clock_second_chances,
 		st.clock_scans,
 		st.free_pages);

@@ -137,6 +137,7 @@ repeat:
 	req->nr_sectors = 2;
 	req->buffer = bh->b_data;
 	req->waiting = NULL;
+	req->wait_result = NULL;
 	req->bh = bh;
 	req->next = NULL;
 	add_request(major+blk_dev,req);
@@ -154,10 +155,36 @@ void ll_rw_block(int rw, struct buffer_head * bh)
 	make_request(major,rw,bh);
 }
 
-void ll_rw_page(int rw, int dev, int page, char *buffer)
+/* Test-only fault injection for page I/O.  Bit 0 fails the next WRITE and
+ * bit 1 fails the next READ, so the guest can verify swap recovery paths. */
+static int page_io_fail_mask = 0;
+
+void ll_rw_page_set_fail_mask(int mask)
+{
+	cli();
+	page_io_fail_mask = mask & 3;
+	sti();
+}
+
+int ll_rw_page_fail_check(int rw)
+{
+	int bit = (rw == WRITE) ? 1 : 2;
+	int fail = 0;
+
+	cli();
+	if (page_io_fail_mask & bit) {
+		page_io_fail_mask &= ~bit;
+		fail = 1;
+	}
+	sti();
+	return fail;
+}
+
+int ll_rw_page(int rw, int dev, int page, char *buffer)
 {
 	unsigned int major;
 	struct request *req;
+	int ok = 0;
 
 	major = MAJOR(dev);
 	if (major >= NR_BLK_DEV || !(blk_dev[major].request_fn))
@@ -182,12 +209,14 @@ void ll_rw_page(int rw, int dev, int page, char *buffer)
 	req->nr_sectors = 8;
 	req->buffer = buffer;
 	req->waiting = current;
+	req->wait_result = &ok;
 	req->bh = NULL;
 	req->next = NULL;
 	current->state = TASK_UNINTERRUPTIBLE;
 	add_request(major + blk_dev, req);
 	schedule();
 	sti();
+	return ok;
 }
 
 void blk_dev_init(void)

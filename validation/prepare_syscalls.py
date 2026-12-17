@@ -42,6 +42,8 @@ if semaphore:
                     b'#define __NR_sem_post 76\n#define __NR_sem_unlink 77\n')
 if shared_memory:
     definitions += b'#define __NR_shmget 78\n#define __NR_shmat 79\n'
+if swap:
+    definitions += b'#define __NR_swapctl 80\n'
 put('/usr/include/unistd.h', definitions + header)
 rc = image.read(image.lookup('/etc/rc'))
 # Linux 0.11 has console=4:0, COM1=4:1, COM2=4:2 (not modern 4:64).

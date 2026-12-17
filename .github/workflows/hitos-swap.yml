@@ -43,3 +43,133 @@ jobs:
             validation/output/*.txt
             validation/output/*.png
             linux-0.11/Image
+
+  process-trace:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [15, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install original GCC 3.4 and Bochs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+      - name: Build Linux 0.11 with the selected time slice
+        run: |
+          mkdir -p validation/output
+          set -o pipefail
+          make -C linux-0.11 -j1 TRACE_SLICE=${{ matrix.slice }} 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Run prior process-trace regression on the swap branch
+        run: |
+          python3 validation/prepare_syscalls.py --trace
+          python3 validation/run_bochs_syscalls.py --trace
+          python3 validation/audit_process_trace.py ${{ matrix.slice }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-swap-process-trace-${{ matrix.slice }}
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.txt
+            validation/output/*.png
+            linux-0.11/Image
+
+  prior-regressions:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install original GCC 3.4 and Bochs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+      - name: Build host reference workloads for semaphore and shared-memory audits
+        run: |
+          mkdir -p validation/output
+          cc -std=gnu89 -O2 -Wall -pthread labs/semaphores/pc.c -o validation/output/pc-host
+          cc -std=gnu89 -O2 -DPC_UNSYNC -pthread labs/semaphores/pc.c -o validation/output/pc-host-unsync
+          timeout 45 validation/output/pc-host > validation/output/pc-host.log 2>&1
+          status=0
+          timeout 45 validation/output/pc-host-unsync > validation/output/pc-host-unsync.log 2>&1 || status=$?
+          test "$status" -eq 1
+          cc -std=gnu89 -O2 -Wall -pthread labs/shared-memory/producer.c -o validation/output/shm-producer
+          cc -std=gnu89 -O2 -Wall -pthread labs/shared-memory/consumer.c -o validation/output/shm-consumer
+          key=$$
+          timeout 45 validation/output/shm-consumer "$key" >validation/output/shm-host-consumer.log 2>&1 &
+          consumer=$!
+          trap 'kill "$consumer" 2>/dev/null || true' EXIT
+          timeout 45 validation/output/shm-producer "$key" >validation/output/shm-host-producer.log 2>&1
+          wait "$consumer"
+          trap - EXIT
+      - name: Build the complete Linux 0.11 kernel
+        run: |
+          set -o pipefail
+          make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Run prior trace, semaphore, shared-memory, proc and kernel-stack regressions
+        run: |
+          python3 validation/prepare_syscalls.py --trace --semaphore --shm --proc --kernel-stack
+          python3 validation/run_bochs_syscalls.py --trace --semaphore --shm --proc --kernel-stack
+          python3 validation/audit_process_trace.py 15
+          python3 validation/audit_semaphores.py
+          python3 validation/audit_shared_memory.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          probes = json.loads(Path('validation/output/address-probes.json').read_text())
+          assert len(probes) == 2
+          for probe in probes:
+              assert probe['tr'] == 0x20 and probe['kernel_ss0'] == 0x10
+              assert probe['kernel_esp0'] == (probe['ldt'] & ~4095) + 4096
+          print('SWAP_REGRESSION_TSS_ESP0_OK', [probe['kernel_esp0'] for probe in probes])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-swap-prior-regressions-evidence
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.txt
+            validation/output/*.png
+            linux-0.11/Image
+
+  terminal:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Linux 0.11 with terminal packages
+        run: |
+          mkdir -p validation/output
+          sudo apt-get update -qq
+          sudo apt-get install -y bin86 gcc-multilib bochs bochs-x xvfb xdotool x11-xserver-utils ffmpeg
+          sudo dpkg --force-depends -i gcc-3.4/amd64/*.deb
+          set -o pipefail
+          make -C linux-0.11 -j1 2>&1 | tee validation/output/build.log
+          sha256sum linux-0.11/Image > validation/output/kernel.sha256
+      - name: Run four-screen terminal regression on the swap branch
+        run: |
+          python3 validation/prepare_syscalls.py --terminal
+          python3 validation/run_bochs_syscalls.py --terminal
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hitos-swap-terminal-evidence
+          path: |
+            validation/output/*.log
+            validation/output/*.json
+            validation/output/*.sha256
+            validation/output/*.txt
+            validation/output/*.png
+            validation/output/*.bin
+            linux-0.11/Image

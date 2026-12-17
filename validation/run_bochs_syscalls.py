@@ -138,6 +138,8 @@ if swap:
     checks['guest_swap_finished'] = 'SWAP_END' in text and 'SWAP_FAILED' not in text
     checks['swap_integrity_ok'] = 'SWAP_INTEGRITY_OK pages=820' in text
     checks['swap_fork_cow_ok'] = 'SWAP_FORK_COW_OK' in text
+    checks['swap_write_failure_recovered'] = 'SWAP_WRITE_FAIL_OK' in text
+    checks['swap_read_failure_recovered'] = 'SWAP_READ_FAIL_OK' in text
 result = {'checks': checks, 'emulator': 'Bochs',
           'geometry': {'cylinders': 204, 'heads': 16, 'sectors': 38},
           'elapsed_seconds': time.monotonic() - started,

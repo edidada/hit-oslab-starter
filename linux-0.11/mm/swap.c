@@ -31,6 +31,7 @@ static unsigned int swap_total_pages = 0;
 static unsigned int swap_used_pages = 0;
 static unsigned long swap_out_count = 0;
 static unsigned long swap_in_count = 0;
+static unsigned long swap_io_errors = 0;
 static unsigned long clock_second_chances = 0;
 static unsigned long clock_scans = 0;
 
@@ -131,7 +132,12 @@ void swap_init(void)
 	if (!hdr_page)
 		return;
 	hdr = (unsigned char *) hdr_page;
-	ll_rw_page(READ, SWAP_DEV, 0, (char *) hdr);
+	if (!ll_rw_page(READ, SWAP_DEV, 0, (char *) hdr)) {
+		swap_io_errors++;
+		free_page(hdr_page);
+		printk("swap_init: unable to read swap header\n\r");
+		return;
+	}
 
 	if (memcmp(hdr + 4086, "SWAP-SPACE", 10) != 0) {
 		free_page(hdr_page);
@@ -184,6 +190,22 @@ static void unmap_user_ptes(unsigned long phys, unsigned long swap_entry)
 			unsigned long v = tbl[i];
 			if ((v & PTE_PRESENT) && !(v & PTE_SHARED) && ((v & 0xfffff000UL) == phys))
 				tbl[i] = swap_entry;
+		}
+	}
+}
+
+static void restore_shared_user_ptes(unsigned long phys, unsigned long swap_entry)
+{
+	int d, i;
+	for (d = 16; d < 1024; d++) {
+		unsigned long pde = pg_dir[d];
+		unsigned long *tbl;
+		if (!(pde & PTE_PRESENT))
+			continue;
+		tbl = (unsigned long *) (pde & 0xfffff000UL);
+		for (i = 0; i < 1024; i++) {
+			if (tbl[i] == swap_entry)
+				tbl[i] = phys | PTE_PRESENT | PTE_USER;
 		}
 	}
 }
@@ -285,7 +307,22 @@ unsigned long swap_out_page(void)
 				}
 				invalidate();
 
-				ll_rw_page(WRITE, SWAP_DEV, (int) swap_nr, (char *) phys);
+				if (!ll_rw_page(WRITE, SWAP_DEV, (int) swap_nr, (char *) phys)) {
+					/* A failed write must not discard the resident page. */
+					swap_io_errors++;
+					if (ref == 1) {
+						*pte = val;
+						free_swap_slot_locked(swap_nr);
+					} else {
+						restore_shared_user_ptes(phys, ((unsigned long) swap_nr) << 1);
+						mm_mem_map_set(phys, ref);
+						swap_map[swap_nr] = 1;
+						free_swap_slot_locked(swap_nr);
+					}
+					invalidate();
+					printk("swap_out: write failed for slot %u, page preserved\n\r", swap_nr);
+					continue;
+				}
 				swap_out_count++;
 
 				/* Zero and hand reclaimed frame directly back to caller (refcount stays 1). */
@@ -328,7 +365,14 @@ void swap_in(unsigned long *table_entry)
 	if (!swap_nr || swap_nr >= MAX_SWAP_PAGES || !swap_map[swap_nr])
 		panic("swap_in: bad swap entry");
 
-	ll_rw_page(READ, SWAP_DEV, (int) swap_nr, (char *) page);
+	if (!ll_rw_page(READ, SWAP_DEV, (int) swap_nr, (char *) page)) {
+		/* Leave the non-present swap PTE intact so the fault can retry. */
+		swap_io_errors++;
+		free_page(page);
+		printk("swap_in: read failed for slot %u, fault left pending\n\r", swap_nr);
+		unlock_swap();
+		return;
+	}
 	flags = (swap_map[swap_nr] > 1) ? (PTE_PRESENT | PTE_USER) : (PTE_PRESENT | PTE_RW | PTE_USER);
 	*table_entry = page | flags;
 	invalidate();
@@ -338,6 +382,17 @@ void swap_in(unsigned long *table_entry)
 	unlock_swap();
 }
 
+/*
+ * Test-only hook used by the guest swap test to inject one failed page write or
+ * read through the normal block layer completion path.  mask: bit0 = next
+ * WRITE, bit1 = next READ.
+ */
+int sys_swapctl(int mask)
+{
+	ll_rw_page_set_fail_mask(mask);
+	return 0;
+}
+
 void swap_get_stats(struct swap_stats *st)
 {
 	st->swap_active = swap_active;
@@ -345,6 +400,7 @@ void swap_get_stats(struct swap_stats *st)
 	st->swap_used_pages = swap_used_pages;
 	st->swap_out = swap_out_count;
 	st->swap_in = swap_in_count;
+	st->swap_io_errors = swap_io_errors;
 	st->clock_second_chances = clock_second_chances;
 	st->clock_scans = clock_scans;
 	st->free_pages = mm_free_page_count();

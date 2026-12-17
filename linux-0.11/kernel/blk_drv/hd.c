@@ -67,6 +67,7 @@ __asm__("cld;rep;outsw"::"d" (port),"S" (buf),"c" (nr))
 extern void hd_interrupt(void);
 extern void rd_load(void);
 extern void swap_init(void);
+extern int ll_rw_page_fail_check(int rw);
 
 unsigned long hd_partition_sectors(int dev)
 {
@@ -251,9 +252,13 @@ void unexpected_hd_interrupt(void)
 
 static void bad_rw_intr(void)
 {
-	if (++CURRENT->errors >= MAX_ERRORS)
+	struct request *req = CURRENT;
+
+	if (++req->errors >= MAX_ERRORS) {
 		end_request(0);
-	if (CURRENT->errors > MAX_ERRORS/2)
+		return;
+	}
+	if (req->errors > MAX_ERRORS/2)
 		reset = 1;
 }
 
@@ -309,6 +314,10 @@ void do_hd_request(void)
 	unsigned int nsect;
 
 	INIT_REQUEST;
+	if (CURRENT->bh == NULL && ll_rw_page_fail_check(CURRENT->cmd)) {
+		end_request(0);
+		goto repeat;
+	}
 	dev = MINOR(CURRENT->dev);
 	block = CURRENT->sector;
 	if (dev >= 5*NR_HD || block + CURRENT->nr_sectors > hd[dev].nr_sects) {

@@ -12,6 +12,7 @@ struct swap_stats {
 	unsigned int swap_used_pages;
 	unsigned long swap_out;
 	unsigned long swap_in;
+	unsigned long swap_io_errors;
 	unsigned long clock_second_chances;
 	unsigned long clock_scans;
 	int free_pages;
@@ -33,7 +34,9 @@ extern void swap_in(unsigned long *table_entry);
 extern void swap_free(unsigned int swap_nr);
 extern void swap_dup(unsigned int swap_nr);
 extern void swap_get_stats(struct swap_stats *st);
-extern void ll_rw_page(int rw, int dev, int page, char *buffer);
+extern int sys_swapctl(int mask);
+extern void ll_rw_page_set_fail_mask(int mask);
+extern int ll_rw_page(int rw, int dev, int page, char *buffer);
 extern unsigned long hd_partition_sectors(int dev);
 
 #endif

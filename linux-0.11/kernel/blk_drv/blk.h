@@ -28,6 +28,7 @@ struct request {
 	unsigned long nr_sectors;
 	char * buffer;
 	struct task_struct * waiting;
+	int * wait_result;
 	struct buffer_head * bh;
 	struct request * next;
 };
@@ -118,6 +119,8 @@ static inline void end_request(int uptodate)
 		printk("dev %04x, block %d\n\r",CURRENT->dev,
 			CURRENT->bh ? CURRENT->bh->b_blocknr : (int)(CURRENT->sector >> 1));
 	}
+	if (CURRENT->wait_result)
+		*CURRENT->wait_result = uptodate;
 	wake_up(&CURRENT->waiting);
 	wake_up(&wait_for_request);
 	CURRENT->dev = -1;

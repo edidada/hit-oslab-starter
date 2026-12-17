@@ -3,17 +3,56 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
+#define __LIBRARY__
 #include <unistd.h>
+
+_syscall1(int, swapctl, int, mask)
 
 #define PAGE_WORDS 1024
 #define N_PAGES 820
+#define FAIL_PAGES 96
 
 static unsigned long arena[N_PAGES * PAGE_WORDS];
+static unsigned long fail_arena[FAIL_PAGES * PAGE_WORDS];
 
 static unsigned long page_val(int p, int k, int gen)
 {
     return 0xA5000000UL ^ ((unsigned long)(p + 1) * 2654435761UL)
         ^ ((unsigned long)(k + 3) * 1315423911UL) ^ ((unsigned long)gen * 0x13579BDFUL);
+}
+
+static unsigned long fail_val(int p, int k)
+{
+    return 0xF00D0000UL ^ ((unsigned long)(p + 1) * 2246822519UL)
+        ^ ((unsigned long)(k + 1) * 3266489917UL);
+}
+
+static int verify_original(void)
+{
+    int p, k;
+    unsigned long *pg, expected, actual;
+
+    for (p = 0; p < N_PAGES; p++) {
+        int gen = (p < 64) ? 2 : 1;
+        pg = &arena[p * PAGE_WORDS];
+        for (k = 0; k < PAGE_WORDS; k += 64) {
+            expected = page_val(p, k, gen);
+            actual = pg[k];
+            if (actual != expected) {
+                printf("SWAP_FAILED verify p=%d k=%d got=%08lx exp=%08lx\n",
+                    p, k, actual, expected);
+                return 0;
+            }
+        }
+        expected = page_val(p, PAGE_WORDS - 1, gen);
+        actual = pg[PAGE_WORDS - 1];
+        if (actual != expected) {
+            printf("SWAP_FAILED verify_tail p=%d got=%08lx exp=%08lx\n",
+                p, actual, expected);
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static void dump_swapinfo(const char *tag)
@@ -119,5 +158,50 @@ int main(void)
     }
     dump_swapinfo("after_verify");
     printf("SWAP_INTEGRITY_OK pages=%d\n", N_PAGES);
+
+    /* Phase 5: inject one failed swap write; the victim page must stay intact. */
+    dump_swapinfo("before_write_fail");
+    if (swapctl(1) != 0) {
+        printf("SWAP_FAILED swapctl write\n");
+        return 1;
+    }
+    for (p = 0; p < FAIL_PAGES; p++) {
+        pg = &fail_arena[p * PAGE_WORDS];
+        for (k = 0; k < PAGE_WORDS; k += 64)
+            pg[k] = fail_val(p, k);
+        pg[PAGE_WORDS - 1] = fail_val(p, PAGE_WORDS - 1);
+    }
+    dump_swapinfo("after_write_fail");
+    for (p = 0; p < FAIL_PAGES; p++) {
+        pg = &fail_arena[p * PAGE_WORDS];
+        for (k = 0; k < PAGE_WORDS; k += 64) {
+            expected = fail_val(p, k);
+            if (pg[k] != expected) {
+                printf("SWAP_FAILED fail_arena p=%d k=%d got=%08lx exp=%08lx\n",
+                    p, k, pg[k], expected);
+                return 1;
+            }
+        }
+        expected = fail_val(p, PAGE_WORDS - 1);
+        if (pg[PAGE_WORDS - 1] != expected) {
+            printf("SWAP_FAILED fail_arena_tail p=%d got=%08lx exp=%08lx\n",
+                p, pg[PAGE_WORDS - 1], expected);
+            return 1;
+        }
+    }
+    if (!verify_original())
+        return 1;
+    puts("SWAP_WRITE_FAIL_OK");
+
+    /* Phase 6: inject one failed swap read; the fault must retry and stay intact. */
+    dump_swapinfo("before_read_fail");
+    if (swapctl(2) != 0) {
+        printf("SWAP_FAILED swapctl read\n");
+        return 1;
+    }
+    if (!verify_original())
+        return 1;
+    dump_swapinfo("after_read_fail");
+    puts("SWAP_READ_FAIL_OK");
     return 0;
 }
